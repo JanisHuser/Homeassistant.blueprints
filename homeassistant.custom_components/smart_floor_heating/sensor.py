@@ -57,6 +57,19 @@ SENSORS: tuple[RoomSensorDescription, ...] = (
         attrs=lambda c: {"target": c.active_target, "calendar_event": c.active_event},
     ),
     RoomSensorDescription(
+        key="floor_temperature",
+        translation_key="floor_temperature",
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        value=lambda c: _round(c.floor_temp, 2),
+        attrs=lambda c: {
+            "source": "sensor" if c.floor_measured is not None else "estimate",
+            "minimum": c.floor_min,
+        },
+    ),
+    RoomSensorDescription(
         key="heat_retention",
         translation_key="heat_retention",
         native_unit_of_measurement=UnitOfTime.HOURS,

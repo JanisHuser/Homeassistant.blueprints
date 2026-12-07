@@ -1,5 +1,6 @@
 // DIY battery valve head for floor-heating manifolds (M30x1.5) - tray version
-// N20 lock motor standing upright, lead screw on the valve axis, nut + pusher press the pin.
+// N20 gear motor standing upright beside the screw, a printed 1:1 gearbox on top turns an M3 screw on the valve
+// axis; its nut + the pusher press the pin.
 //
 // Layout along the body:  [ drive | battery ], with the rollo board (../smart-pcb/pcb) over the battery
 //
@@ -13,7 +14,7 @@
 //   front-face-down, open towards the valve. Everything goes in from the valve side.
 // - lid: the back face (against the manifold), printed flat. It slides in from the back end in grooves at the
 //   bottom of the side walls; a spring tab at its back end clicks into the back wall. Only a cover: the motor's
-//   push goes from the gear plates into the tray's front face, through the walls into the adapter's thread.
+//   push goes from the screw's head into the tray's front face, through the walls into the adapter's thread.
 // - adapter: screws into the tray with a left-hand thread, up to its shoulder on the tray's bottom face. Its flange
 //   sits on the valve's thread face. The pin pushes the tray off the valve, which loads the thread so it backs off;
 //   so once it is seated, a key on the lid's front edge drops into a notch in its thread and locks it against turning
@@ -22,41 +23,68 @@
 //   drag on the flange can only tighten the left-hand thread.
 // - pusher: holds the screw's nut and presses the pin. The drive column keeps its body from turning. Its tip runs in
 //   the adapter's round bore, so the adapter can turn around it with the pusher at any height.
-// The drive unit (gear plates + motor + screw + pusher) goes in from below as one piece, into a column as wide as
-// the gear plates (the widest part). Stops: "open" = the nut (flush with the pusher's top) against the gear plates, "closed" = the pusher's
+// The drive unit (gearbox + motor + screw + pusher) goes in from below as one piece, into a column as wide as
+// the gearbox (the widest part). Stops: "open" = the nut (flush with the pusher's top) against the gearbox, "closed" = the pusher's
 // chamfered shoulder in the adapter's countersink.
 //
 // Everything marked MEASURE is a placeholder - replace it with your caliper values.
 // Render one part at a time with  openscad -D 'part="tray"' -o tray.stl valve_head_tray.scad
 
-part = "tray"; // assembly | exploded | section | tray | lid | adapter | pusher | nut | print
+part = "tray"; // assembly | exploded | section | tray | lid | adapter | pusher | nut | gearbox | gears | print
 
 /* ---------------- valve / manifold (MEASURE) ---------------- */
 valve_spacing  = 50;   // MEASURE centre-to-centre distance of the valves
-depth_avail    = 45;   // MEASURE free space from thread face to door/wall
+depth_avail    = 50;   // free space from thread face to door/wall (user, 2026-11-30)
 thread_len     = 9;    // MEASURE length of the external M30 thread on the valve
 pin_top        = 12.2; // pin tip above thread face, not pressed (user, 2026-11-14)
 valve_stroke   = 5;    // how far the pin goes in until it stops (user, 2026-11-14)
 
-/* ---------------- N20 lock motor with lead screw (MEASURE all on arrival) ---------------- */
-// AliExpress 1005007468668750 (Kinmore KM-1020FN20): screw parallel to the motor
-gp_len     = 20;   // gear plate stack, long side (along Y, covers screw and motor)
-gp_w       = 10;   // gear plate stack, short side (along X)
-gp_ch      = 4;    // 45 deg chamfer on one corner of the gear plates (4 x 4)
-gp_ch_x    = 1;    // which corner: +1 = +X side, -1 = -X side
-gp_ch_y    = -1;   // +1 = motor end (+Y), -1 = screw end (-Y), next to the nut
-gp_t       = 6;    // gear plate stack thickness (along Z)
-gp_scr     = 4.5;  // screw axis, measured from the plate end on the screw side
-mot_offset = 8.5;  // screw axis to motor axis
-mot_w      = 12;   // motor can, wide side (along X)
-mot_h      = 10;   // motor can, narrow side (along Y)
-mot_len    = 18;   // motor can + end cap + terminals below the gear plates
-scr_d      = 3;    // lead screw diameter
-scr_len    = 19;   // screw length below the gear plates
-nut_af     = 6;    // nut across flats (hex; 7 across the corners), measured 2026-11-14
-nut_len    = 2;    // nut's hex length along the screw, measured 2026-11-14
-nut_boss_d = 6;    // round boss on one face of the nut, measured 2026-11-14; it points down into the pusher
-nut_boss_h = 4;
+/* ---------------- drive: the rollo's N20 gear motor, a printed gearbox, an M3 screw ---------------- */
+// The 130 rpm lock motor (AliExpress 1005007468668750) could not push the pin: ~30-40 N running against ~80-120 N.
+// Now the motor of the motor Rollo (../motor-rollo/rollo.scad, measured there): an N20 with a ~7 rpm gearbox, output
+// shaft on its own axis. It stands beside the screw like the lock motor did; a printed gearbox on top of it (the
+// lock motor's gear plates' place and job) turns the screw through a 1:1 spur pair. The screw is an M3 x 20 hex
+// head screw (DIN 933, fully threaded), its head in the screw gear's hex pocket and against the front face; a plain
+// M3 nut in the pusher. Rollo motor torque ~0.3 Nm: several hundred N on a 0.5 mm pitch, far more than the pin needs.
+mot_w      = 12;   // N20 gearbox and can, wide side (along X)
+mot_h      = 10;   // narrow side (along Y): its flats keep it from turning in the column
+mot_len    = 24.2; // gearbox + motor, below the gearbox plate (rollo: measured)
+mot_gb_len = 9;    // its gearbox block, of those 24.2 (only for the drawing)
+mot_boss_d = 5;    // round boss around the shaft on the gearbox face
+mot_boss_h = 1.1;
+mot_shaft_d = 3;   // D shaft
+mot_shaft_D = 2.5; // across its flat
+mot_shaft_len = 6.1; // from the gearbox face: boss 1.1 + 5 free
+// printed gearbox: a plate carrying the motor (boss pressed into it) and the screw, with low end walls; the two
+// gears sit on it inside the drive column; the screw's head runs on the front face and takes the push
+gr_m       = 0.5;  // gear module
+gr_z       = 17;   // teeth, both gears (17: no undercut at 20 deg). Module 0.5 brass gears for a 3 mm D shaft are also sold
+gr_pa      = 20;   // pressure angle
+gr_bl      = 0.1;  // backlash at the pitch circle
+gr_t       = 3.8;  // gear thickness: the whole free shaft is in the motor gear
+gr_clr     = 0.35; // gear tips to the gearbox's end walls
+gb_floor   = 2;    // gearbox plate (the motor's boss sits in a recess from below)
+gb_gap     = 0.3;  // gears above the floor
+gp_w       = 10;   // gearbox plate, across (X): as narrow as the lock motor's plates. The gears' tips stay inside it; the
+                   // drive column's walls, not a wall of its own, run round them (0.5 mm off)
+gp_scr     = gr_m * (gr_z + 2) / 2 + 0.1;   // screw axis from the gearbox's screw end: just past the gear tip (the column is clr further)
+mot_offset = gr_m * gr_z;  // screw axis to motor axis: the gears' centre distance
+gp_len     = mot_offset + 2 * gp_scr;   // gearbox, along Y
+gp_t       = gb_floor + gb_gap + gr_t;   // gearbox height (Z) up to the gears' top
+gp_ch      = 3;    // 45 deg chamfer on one corner: the drive unit only fits one way round
+gp_ch_x    = 1;
+gp_ch_y    = -1;
+scr_d      = 3;    // M3 x 20 hex head screw
+head_af    = 5.5;  // its head
+head_h     = 2;
+head_up    = 0.2;  // head stands this far over the screw gear: only it touches the front face (through the washer)
+washer_d   = 7;    // M3 steel washer (DIN 125) between the head and the front face, greased: steel on steel instead of
+washer_t   = 0.5;  // the head rubbing on PETG, about a third of the friction (that friction was 2/3 of the torque at 100 N)
+scr_len    = 20 - (gb_floor + gb_gap + gr_t + head_up - head_h);   // screw below the gearbox
+nut_af     = 5.5;  // M3 nut (DIN 934)
+nut_len    = 2.4;
+nut_boss_d = 0;    // a plain nut has no boss
+nut_boss_h = 0;
 nut_clr    = 0.4;  // nut pocket clearance per side (printed hex holes come out small)
 
 /* ---------------- other bought parts ---------------- */
@@ -87,11 +115,11 @@ brd_w    = 17;   // across the body (X)
 brd_t    = 0.8;  // PCB thickness
 brd_top  = 2;    // tallest part on top (the BOOT button); parts are on top only
 brd_under = 2.5; // room under it: the USB-C's 0.8 mm, the motor pads' (J2) solder joints and the wires to them
-btn_u    = 40.8; // BOOT button (SW1)
+btn_u    = 41.65; // BOOT button (SW1)
 btn_x    = 5;
-led_u    = 35.15; // light window over the charge LED (D1, u 34.1) and the status LED (D2, u 36.2)
-led_x    = 4.55;
-led_win  = [2.6, 4.6];  // window size, X x Y
+led_u    = 35.85; // light window over the charge LED (D1, u 34.1) and the status LEDs (D2 white, u 35.7; D3 green, u 37.6)
+led_x    = 4.65;
+led_win  = [2.6, 4.9];  // window size, X x Y
 led_skin = 0.4;  // front face left over the window: the LEDs shine through it; 0 = open hole
 board_stl = "../smart-pcb/pcb/rollo_board.stl";  // exported from KiCad (branch pcb-designs): origin USB-C edge, centre line, underside
 // its USB-C (GT-USB-7014C, mid-mount)
@@ -109,7 +137,7 @@ usb_rec  = [13, 7.5];  // recess outside for the plug's overmold
 wall     = 2;
 base_t   = 4.8;      // body thread: from the body's bottom face to the adapter's top
 cover_t  = 2.4;      // the lid: only a cover
-lid_t    = 3;      // front face: takes the push from the gear plates
+lid_t    = 3;      // front face: takes the push from the gearbox
 wire_gap = 0.2;    // between the battery and the board's underside parts: they rest on it if the board ever comes loose
 board_clip = 1;    // board: stops cover this much at its corners
 pad_stop = 0.5;    // board: stops reach this far along its long edges, so the pads next to them stay free
@@ -186,19 +214,20 @@ lip_ch    = (flange_d + 0.8 - lip_id) / 2;     // 45 deg cone under the nut's li
 scr_clear = 2.5;                               // pusher material between the screw's end and the tip, open
 // body sits on the adapter's shoulder: just above the nut, or higher where the pin sticks out far,
 // so the unpressed pin stays clear of the screw's end (the motor can stands on the adapter, so the screw moves with it)
-z_body0   = max(flange_h + lip_t + 0.5, pin_top + mount_gap - pusher_trim + scr_clear - base_t - mot_len + scr_len);
+z_body0   = max(flange_h + lip_t + 0.5, pin_top + mount_gap - pusher_trim + scr_clear - base_t - mot_len + scr_len,
+                pin_top + mount_gap - pusher_trim + 1.01 - base_t);   // the pusher's tip starts inside the adapter
 z_floor   = z_body0 + base_t;                  // adapter's top
 z_cover   = z_body0 + cover_t;                 // inside face of the lid
 z_mot0    = z_floor;                           // motor can stands on the adapter; the drive column keeps it from tilting
-z_gp0     = z_mot0 + mot_len;                  // gear plates, bottom face
+z_gp0     = z_mot0 + mot_len;                  // gearbox, bottom face
 z_gp1     = z_gp0 + gp_t;
-z_col_top = z_gp1 + 0.2;                       // top of the drive column: the gear plates push on it
+z_col_top = z_gp1 + 0.2;                       // top of the drive column: the gearbox push on it
 z_pcb0    = z_cover + batt_h + brd_under + wire_gap;   // board's underside, its parts just over the battery
 z_top     = max(z_col_top, z_pcb0 + brd_t + brd_top + clr);   // inside face of the front face
 depth_total = z_top + lid_t;
 
 z_scr_tip = z_gp0 - scr_len;
-z_nut1    = z_gp0 - 0.5;                       // nut's hex top = the pusher's top, open: stops against the gear plates
+z_nut1    = z_gp0 - 0.5;                       // nut's hex top = the pusher's top, open: stops against the gearbox
 z_nut0    = z_nut1 - nut_len;                  // nut's hex bottom, open
 z_boss0   = z_nut0 - nut_boss_h;               // bottom of the nut's boss, inside the pusher
 z_shoulder = z_floor + travel;                 // pusher shoulder, open (in the adapter's countersink when closed)
@@ -206,9 +235,9 @@ z_tip     = pin_top + mount_gap - pusher_trim;    // pusher tip, open
 
 body_w    = 2 * (max(batt_h / 2 + 0.3, brd_w / 2 + board_clip + 0.2) + wall);   // the battery sets it
 in_half   = body_w / 2 - wall;
-gp_y0     = -gp_scr;                           // gear plates, Y range
+gp_y0     = -gp_scr;                           // gearbox, Y range
 gp_y1     = gp_y0 + gp_len;
-// drive column: the gear plates are the widest part, so everything goes up through their footprint
+// drive column: the gearbox are the widest part, so everything goes up through their footprint
 col_x     = max(gp_w, mot_w) / 2 + clr;           // the motor can may be wider than the plates
 col_y0    = min(gp_y0, pu_y0) - clr;
 col_y1    = max(gp_y1, mot_offset + mot_h / 2) + clr;
@@ -238,9 +267,10 @@ echo(str("pusher: tip ", z_tip, " .. top ", z_nut1, ", travel ", travel, " mm"))
 echo(str("body thread: ", base_t / bt_lead, " turns"));
 assert(tab_t + 0.6 <= cover_t, "lid too thin for its spring tab");
 assert(lid_tg_z + lid_tg_h <= cover_t, "lid too thin for its tongues");
+assert(lid_t - washer_t >= 2, "front face too thin over the washer");
 assert(depth_total <= depth_avail, "head is deeper than the available space");
 assert(body_w <= valve_spacing - 2, "head is wider than the valve spacing");
-assert(tw_x <= in_half + 0.01, "gear plates wider than the body");
+assert(tw_x <= in_half + 0.01, "gearbox wider than the body");
 assert(z_nut1 - (z_shoulder + pu_rh + pu_loft) >= 5, "pusher's square part (up to its top, around the nut) too short to keep it from turning");
 assert(z_boss0 - nut_clr - (z_shoulder + pu_rh + pu_loft) >= 2, "pusher too thin between its loft and the nut's boss");
 assert(z_tip - travel >= pin_top - valve_stroke + stroke_margin - 0.001, "closed stop presses the pin past its stroke");
@@ -338,6 +368,74 @@ module adapter_thread(g) {
             // ends just inside the root, so it cuts through instead of touching it
             translate([0, 0, z_floor - bt_h - 0.05]) cylinder(r1 = r_root + bt_h + 0.01, r2 = r_root - 0.05, h = bt_h + 0.05);
         }
+    }
+}
+
+
+/* ---------------- gears ---------------- */
+// involute spur gear, 2D, one tooth centred on +X
+function gr_inv(a) = tan(a) - a * PI / 180;   // involute function, a in degrees, result in radians
+module spur_2d(m, z, pa, bl) {
+    rp = m * z / 2;
+    rb = rp * cos(pa);
+    ra = rp + m;
+    rf = rp - 1.25 * m;
+    hb = (PI / (2 * z) + gr_inv(pa) - bl / (2 * rp)) * 180 / PI;   // half tooth angle at the base circle, deg
+    tmax = sqrt(ra * ra / (rb * rb) - 1);
+    n = 8;
+    flank = [for (i = [0 : n]) let(t = tmax * i / n, r = rb * sqrt(1 + t * t), a = (t - atan(t) * PI / 180) * 180 / PI) [r, a]];
+    circle(r = rf, $fn = 4 * z);
+    for (k = [0 : z - 1]) rotate(k * 360 / z) polygon(concat(
+        [[0, 0], rf * [cos(-hb), sin(-hb)]],
+        [for (f = flank) f[0] * [cos(-hb + f[1]), sin(-hb + f[1])]],
+        [for (j = [n : -1 : 0]) let(f = flank[j]) f[0] * [cos(hb - f[1]), sin(hb - f[1])]],
+        [rf * [cos(hb), sin(hb)]]));
+}
+
+module d_bore(h) {
+    // the motor's D shaft, a little loose: printed holes come out small
+    intersection() {
+        circle(d = mot_shaft_d + 0.15, $fn = 32);
+        translate([-mot_shaft_d, -mot_shaft_d / 2 - 0.1]) square([2 * mot_shaft_d, mot_shaft_D + 0.2]);
+    }
+}
+
+z_gear0 = z_gp0 + gb_floor + gb_gap;   // gears' underside
+
+module gear_screw() {
+    // on the screw: the screw's hex head drops into the pocket from the top and drives it round
+    difference() {
+        translate([0, 0, z_gear0]) linear_extrude(gr_t) spur_2d(gr_m, gr_z, gr_pa, gr_bl);
+        translate([0, 0, z_gear0 - 1]) cylinder(d = scr_d + 0.3, h = gr_t + 2, $fn = 24);
+        translate([0, 0, z_gp1 + head_up - head_h]) hex(head_af + 0.25, head_h + 1);
+    }
+}
+
+module gear_motor() {
+    // pressed onto the motor's D shaft, its top flush with the shaft's end
+    translate([0, mot_offset, z_gear0]) rotate(180 / gr_z) difference() {
+        linear_extrude(gr_t) spur_2d(gr_m, gr_z, gr_pa, gr_bl);
+        translate([0, 0, -1]) linear_extrude(gr_t + 2) d_bore();
+    }
+}
+
+module washer_cut() {
+    // the washer's pocket in the front face's inside, over the screw head: the head bears on the washer
+    translate([0, 0, z_col_top - 0.01]) cylinder(d = washer_d + 0.4, h = washer_t + 0.01, $fn = 48);
+}
+
+module gearbox() {
+    // the plate with the screw's hole and the motor's boss recess; what is left of its walls round the gears stays
+    difference() {
+        translate([0, 0, z_gp0]) linear_extrude(gp_t) gp_outline();
+        translate([0, 0, z_gp0 + gb_floor]) linear_extrude(gp_t) hull() {
+            circle(r = gr_m * (gr_z + 2) / 2 + gr_clr);
+            translate([0, mot_offset]) circle(r = gr_m * (gr_z + 2) / 2 + gr_clr);
+        }
+        translate([0, 0, z_gp0 - 1]) cylinder(d = scr_d + 0.5, h = gb_floor + 2, $fn = 24);
+        translate([0, mot_offset, z_gp0 - 1]) cylinder(d = mot_shaft_d + 0.6, h = gb_floor + 2, $fn = 24);
+        // the motor's boss: a press fit, it holds the motor to the gearbox
+        translate([0, mot_offset, z_gp0 - 0.01]) cylinder(d = mot_boss_d + 0.1, h = mot_boss_h + 0.2, $fn = 32);
     }
 }
 
@@ -523,7 +621,7 @@ module tray() {
             contact_seat(y_batt1, -1, y_batt1);
             batt_ribs();
         }
-        // drive column: the drive unit goes up into it from below (the gear plates are the widest part)
+        // drive column: the drive unit goes up into it from below (the gearbox are the widest part)
         // gear plate footprint (with its chamfer) all the way up, the motor can and pusher only below the plates.
         // The chamfered corner stays solid at the plates' level, so the drive unit only fits one way round.
         translate([0, 0, z_body0 - 1]) linear_extrude(z_col_top - z_body0 + 1) offset(delta = clr) gp_outline();
@@ -540,6 +638,7 @@ module tray() {
         translate([-body_w, y_max - wall - 1, z_body0 - 1]) cube([2 * body_w, wall + 2, cover_t + 1 + clr]);
         // the lid tab's catch: notch in the back wall's underside
         translate([-tab_w / 2, y_max - wall + 0.1, z_cover - 0.01]) cube([tab_w, 1.4, tab_bump + 0.2]);
+        washer_cut();
         // pin hole over the BOOT button, countersunk outside so the pin finds it; plain window over the charge LED
         translate([btn_x, y_brd1 - btn_u, z_top - 0.01]) {
             cylinder(d = pin_d, h = depth_total - z_top + 1, $fn = 24);
@@ -574,10 +673,23 @@ module rollo_board() {
     translate([0, y_brd1 + usb_out, z_pcb0]) rotate([0, 0, -90]) import(board_stl, convexity = 6);
 }
 
+module n20() {
+    // the rollo's N20 below the gearbox plate: its gearbox (a 12 x 10 block) on top, the round can with two flats below
+    translate([0, mot_offset, z_gp0 - mot_gb_len]) linear_extrude(mot_gb_len) square([mot_w, mot_h], center = true);
+    translate([0, mot_offset, z_gp0 - mot_len]) linear_extrude(mot_len - mot_gb_len + 0.01)
+        intersection() { circle(d = mot_w, $fn = 48); square([mot_w, mot_h], center = true); }
+}
+
+module washer() {
+    color("silver") translate([0, 0, z_col_top]) difference() { cylinder(d = washer_d, h = washer_t, $fn = 32); translate([0, 0, -1]) cylinder(d = 3.2, h = 2, $fn = 16); }
+}
+
 module motor(s = 0) {
-    color("goldenrod") translate([0, 0, z_gp0]) linear_extrude(gp_t) gp_outline();
-    color("silver") translate([-mot_w / 2, mot_offset - mot_h / 2, z_gp0 - mot_len]) cube([mot_w, mot_h, mot_len]);
-    color("gray") translate([0, 0, z_scr_tip]) cylinder(d = scr_d, h = scr_len, $fn = 16);
+    color("khaki") gearbox();
+    color("goldenrod") { gear_screw(); gear_motor(); }
+    color("silver") n20();
+    color("gray") translate([0, 0, z_scr_tip]) cylinder(d = scr_d, h = scr_len + gp_t, $fn = 16);
+    color("gray") translate([0, 0, z_gp1 + head_up - head_h]) hex(head_af, head_h);
     color("red") translate([0, 0, -s]) { translate([0, 0, z_nut0]) hex(nut_af, nut_len); translate([0, 0, z_boss0]) cylinder(d = nut_boss_d, h = nut_boss_h); }
 }
 
@@ -597,6 +709,7 @@ module contact_plates() {
 
 module ghost_parts(s = 0) {
     motor(s);
+    washer();   // in its pocket in the front face, not on the drive unit
     color("royalblue", 0.4) cell();
     color("silver") contact_plates();
     color("darkgreen") rollo_board();
@@ -649,10 +762,20 @@ if (part == "assembly") {
     translate([0, 0, -z_tip]) pusher();
 } else if (part == "nut") {
     translate([0, 0, flange_h + lip_t]) rotate([180, 0, 0]) nut();
+} else if (part == "gearbox") {
+    // print floor down
+    translate([0, 0, -z_gp0]) gearbox();
+} else if (part == "gears") {
+    // both gears flat; print them at 0.1 mm layers
+    translate([0, 0, -z_gear0]) gear_screw();
+    translate([12, -mot_offset, -z_gear0]) gear_motor();
 } else if (part == "print") {
     translate([0, 0, depth_total]) rotate([0, 180, 0]) tray();
     translate([35, 0, -z_body0]) lid();
     translate([-40, 15, 0]) adapter();
     translate([-40, 90, flange_h + lip_t]) rotate([180, 0, 0]) nut();
     translate([-40, 50, -z_tip]) pusher();
+    translate([35, -25, -z_gp0]) gearbox();
+    translate([-40, -20, -z_gear0]) gear_screw();
+    translate([-28, -20 - mot_offset, -z_gear0]) gear_motor();
 }

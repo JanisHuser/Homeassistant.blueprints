@@ -1,4 +1,4 @@
-"""Comfort, eco and away temperatures."""
+"""Comfort, eco and away temperatures, delays and the floor minimum."""
 
 from __future__ import annotations
 
@@ -13,6 +13,8 @@ from .const import (
     CONF_WINDOW_DELAY,
     DEFAULT_AWAY_DELAY_MIN,
     DEFAULT_WINDOW_DELAY_MIN,
+    FLOOR_MIN_MAX,
+    FLOOR_MIN_OFF,
     TARGET_AWAY,
     TARGET_COMFORT,
     TARGET_ECO,
@@ -41,6 +43,7 @@ async def async_setup_entry(
         entities += [
             DelayNumber(controller, CONF_WINDOW_DELAY, DEFAULT_WINDOW_DELAY_MIN, 240),
             DelayNumber(controller, CONF_AWAY_DELAY, DEFAULT_AWAY_DELAY_MIN, 1440),
+            FloorMinNumber(controller),
         ]
     async_add_entities(entities)
 
@@ -109,3 +112,25 @@ class DelayNumber(RoomEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         await self.controller.async_set_option(self.key, int(value))
+
+
+class FloorMinNumber(RoomEntity, NumberEntity):
+    """The floor never cools below this, whatever the room target; 0 = off."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_mode = NumberMode.BOX
+    _attr_native_min_value = FLOOR_MIN_OFF
+    _attr_native_max_value = FLOOR_MIN_MAX
+    _attr_native_step = 0.5
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_translation_key = "floor_min_temp"
+
+    def __init__(self, controller) -> None:
+        super().__init__(controller, "floor_min_temp")
+
+    @property
+    def native_value(self) -> float:
+        return float(self.controller.rules.get("floor_min", FLOOR_MIN_OFF))
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self.controller.async_set_rule("floor_min", value)

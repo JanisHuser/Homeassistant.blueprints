@@ -9,6 +9,7 @@ Normal thermostats and setpoint automations work badly with floor heating. The s
 - **uses the room sensor, not the valve's.** Valve heads on a manifold measure the warm manifold. Here they are only opened and closed.
 - **ignores short airing.** The valve closes only after a window has been open longer than the window delay. Learning pauses while a window is open and for an hour after.
 - **lowers the target when nobody is home**, after the away delay.
+- **keeps the floor warm.** With a minimum floor temperature set, the floor never cools below it, also at night, while away, or on a sunny day when the room needs no heat.
 - **is easy on batteries.** Each valve opens at most once per cycle (60 min by default), and only for whole stretches of at least 10 minutes.
 
 ## How it works
@@ -25,20 +26,36 @@ room[k+1] = room[k] + a·(outdoor − room) + b·floor_duty + e·(floor_room −
 
 The planner tries valve levels of 0, 25, 50, 75 and 100 % per cycle. It picks the plan with the lowest cost: being cold during comfort time costs the most, being cold during setback costs less, being more than 0.2 K too warm during comfort time or more than 0.3 K above eco outside it costs something, and energy costs a little ("Comfort vs. savings" sets the last two).
 
+### Minimum floor temperature
+
+The model already knows the screed temperature: `screed = floor_room + (b / e) · floor_duty`, i.e. the smoothed room temperature plus how much warmer the water keeps the screed. With `number.<room>_minimum_floor_temperature` above 0, the planner predicts that floor temperature for every step and treats being below the minimum as worse than a cold room in comfort time, at any time of day and for any target. It plans 0.3 K above the minimum so model error and the gaps between valve cycles don't take the real floor below it. A floor sensor, if set, corrects the estimate: the difference between measured and estimated floor now (at most ±5 K) is added to the whole prediction.
+
+The room gets warmer than its target when the floor minimum needs it; that is the point. Valves still close while a window is open past the window delay, and when the thermostat is off.
+
+In the test room, a 23 °C minimum keeps the floor at 23.5 °C or above over the last week, without a floor sensor; without the minimum it falls to 21.8 °C.
+
 The model and planner are in [`model.py`](smart_floor_heating/model.py) and have no Home Assistant code. [`tests/test_model.py`](tests/test_model.py) runs them for three weeks against a simulated two-node room with sensor noise. On that room it learns the cool-down time constant within 5 % and stays within 0.25 K of comfort.
 
 ## Install
 
 1. Copy [`smart_floor_heating`](smart_floor_heating) into your Home Assistant config as `custom_components/smart_floor_heating`, for example with the Samba share, SSH or the File editor add-on.
 2. Restart Home Assistant.
-3. Go to **Settings → Devices & services → Add integration → Smart floor heating**. Add one entry per room.
+3. Go to **Settings → Devices & services → Add integration → Smart floor heating**. Add one entry per room. First pick the room's Home Assistant areas; the next page comes filled in with the valves, temperature sensors and windows found there.
+
+### Rooms that share their air
+
+An open kitchen and living room are one room for the heating, even if they are two areas. Make them one entry with both areas. As two entries, the room whose circuit gives more heat (or whose valve doesn't close fully) keeps the shared air warm, the other room's plan sees no need to heat, and its valve stays shut: that half of the floor goes cold. As one entry there is one plan, and all valves open together.
+
+To join two existing rooms, delete them and add one room with both areas (it learns again over the first days). A valve can belong to only one room; the setup refuses a valve another room already drives.
 
 ### Settings per room
 
 | Setting | What to pick |
 |---|---|
+| Areas | The room's Home Assistant areas, several for rooms that share their air. Their valves (`climate`, `valve`), temperature sensors (a name with "floor" or "Boden" goes under floor sensors; a valve head's own sensor is left out) and window, door and opening sensors are suggested. Entities of an area added later in ⚙ Configure are added to the lists; removing an area removes nothing. |
 | Valves | The thermostats, valve heads or valves of that room's heating circuit (`climate` or `valve` entities, e.g. the DIY Matter valve head). |
 | Room temperature sensors and thermostats | Temperature sensors and room thermostats (`climate` entities, their current temperature) in the room itself. With several, their average is used. Don't add valve heads on the manifold: they measure the manifold, not the room. |
+| Floor temperature sensors | Optional. A sensor in or on the floor, e.g. a thermostat's floor probe. Only used for the minimum floor temperature; without one the floor is estimated from the model. |
 | Weather | Your weather entity, for the outdoor and sun forecast. |
 | Outdoor temperature sensor | Optional, used instead of the weather's current temperature. |
 | Schedule | Optional `schedule` helper: on = comfort, off = eco. Without one the room stays at comfort. Can be changed later with the room's "Comfort schedule" select. |
@@ -60,7 +77,7 @@ The model and planner are in [`model.py`](smart_floor_heating/model.py) and have
 
 - **Comfort vs. savings, valve cycle, window delay, away delay**: the room's select and number entities (e.g. on a dashboard). They apply right away.
 - **Temperature inputs, windows, presence entities**: the `smart-floor-heating-sensors-card` (below), or the actions `smart_floor_heating.set_room_sensors` / `set_room_windows` / `set_room_presence` (target: the room's climate entity). Live, no reload.
-- **Valves, weather, valve setpoints**: Settings → Devices & services → Smart floor heating → the room's ⚙ (Configure).
+- **Areas, valves, weather, valve setpoints**: Settings → Devices & services → Smart floor heating → the room's ⚙ (Configure).
 
 ## Time control
 
@@ -101,6 +118,8 @@ Calendar events and out-of-office times are known ahead of time, so the planner 
 | `climate.<room>` | The room's thermostat. Current temperature from the room sensors. It has no settable target, on purpose: the target comes from the schedule, calendars and presence. Presets: `schedule` (follow schedule and presence), `comfort`, `eco`, `away`. Off closes the valves. |
 | `sensor.<room>_target_temperature` | The target right now, with which one it is (comfort, eco, away, long away) and the calendar event, if any. |
 | `number.<room>_comfort/eco/away/long_away_temperature` | The targets. |
+| `number.<room>_minimum_floor_temperature` | The floor never cools below this, whatever the target. 0 = off (default). Tiles feel warm from about 22–24 °C, wood from about 21 °C. |
+| `sensor.<room>_floor_temperature` | Floor temperature now: the floor sensor, or the model's estimate (attribute `source`). The plan's `forecast` has the predicted `floor` per hour. |
 | `sensor.<room>_heat_retention` | Hours until the room loses 1 K if the heating stops now, with the forecast weather. The "how long the heat stays" number. |
 | `sensor.<room>_cool_down_time_constant` | Hours for room and screed to lose 63 % of their heat above outdoor. Bigger = better insulated / more mass. |
 | `sensor.<room>_floor_lag` | How long the screed takes to pass heat on (learned). |

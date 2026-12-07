@@ -5,6 +5,8 @@ Writes next to this script:
 - rollo_board_gerber.zip: Gerbers and drill file for the board (and the stencil,
   from F.Paste)
 - rollo_board_LCSC.csv: parts list for the LCSC cart, for BOARDS boards plus spares
+- rollo_board_BOM.csv, rollo_board_CPL.csv: BOM and placement list in JLCPCB's
+  assembly format, without the hand-soldered pads
 - rollo_board_assembly_plan.pdf: placement plan plotted by KiCad. Page 1 is the
   whole top side with a parts list by value; pages 2 to 4 are the board in three
   overlapping sections at 12:1, readable on A4
@@ -30,6 +32,8 @@ OUT = HERE / "rollo_board_assembly_plan.pdf"
 GERBER_DIR = HERE / "gerber"
 GERBER_ZIP = HERE / "rollo_board_gerber.zip"
 BOM = HERE / "rollo_board_LCSC.csv"
+JLC_BOM = HERE / "rollo_board_BOM.csv"
+JLC_CPL = HERE / "rollo_board_CPL.csv"
 BOARDS = 5
 KICAD_CLI = shutil.which("kicad-cli") or "/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli"
 
@@ -43,6 +47,11 @@ FAB_LINE = 0.012  # mm on the board, about 0.15 mm on paper at 12:1
 NO_PAD_NUMBERS = ("R", "C", "L", "J", "SW")
 EXPOSED_PAD = {"U1": "33"}
 HAND_SOLDERED = {"J2", "J3", "J4"}
+# JLCPCB places a part by its body centre. Where the footprint origin is elsewhere,
+# this is the centre in footprint coordinates (mm, KiCad's Y down). J1's origin is the
+# board edge; JLCPCB's footprint (C963373) has its origin 2.65 mm in front of the
+# signal pads, 4.75 mm behind the edge.
+CPL_CENTRE = {"J1": (0.0, -4.75)}
 
 TITLE = "Rollo board (ESP32-H2): top side, placement"
 NOTES = [
@@ -77,7 +86,8 @@ def parts_of(text):
     parts = {}
     for lib, block in re.findall(r'\t\(footprint "([^"]+)"(.*?)\n\t\)\n', text, re.S):
         props = dict(re.findall(r'\(property "([^"]+)" "([^"]*)"', block))
-        parts[props["Reference"]] = (props["Value"], props.get("LCSC", ""), lib.split(":")[-1])
+        # A local copy without its silkscreen outline is still the same part.
+        parts[props["Reference"]] = (props["Value"], props.get("LCSC", ""), lib.split(":")[-1].removesuffix("_NoSilk"))
     return parts
 
 
@@ -249,12 +259,38 @@ def bom(text):
                           " ".join(sorted(refs, key=natural))])
 
 
+def jlc_assembly(text):
+    """BOM and CPL in JLCPCB's format; coordinates match the Gerbers (board origin)."""
+    with open(JLC_BOM, "w", newline="") as f:
+        out = csv.writer(f)
+        out.writerow(["Comment", "Designator", "Footprint", "LCSC Part #"])
+        for (_, value, lcsc, lib), refs in value_rows(parts_of(text)):
+            out.writerow([value, ",".join(sorted(refs, key=natural)), lib, lcsc])
+    with tempfile.TemporaryDirectory() as tmp:
+        pos = Path(tmp) / "pos.csv"
+        subprocess.run([KICAD_CLI, "pcb", "export", "pos", str(BOARD), "--format", "csv", "--units", "mm",
+                        "--side", "both", "-o", str(pos)], check=True, stdout=subprocess.DEVNULL)
+        rows = [r for r in csv.DictReader(pos.open()) if r["Ref"] not in HAND_SOLDERED]
+    with open(JLC_CPL, "w", newline="") as f:
+        out = csv.writer(f)
+        out.writerow(["Designator", "Mid X", "Mid Y", "Layer", "Rotation"])
+        for r in sorted(rows, key=lambda r: natural(r["Ref"])):
+            x, y, rot = float(r["PosX"]), float(r["PosY"]), math.radians(float(r["Rot"]))
+            dx, dy = CPL_CENTRE.get(r["Ref"], (0.0, 0.0))
+            dy = -dy  # the position file has Y up
+            x += dx * math.cos(rot) - dy * math.sin(rot)
+            y += dx * math.sin(rot) + dy * math.cos(rot)
+            out.writerow([r["Ref"], f"{x:.4f}mm", f"{y:.4f}mm",
+                          "Top" if r["Side"] == "top" else "Bottom", f'{float(r["Rot"]) % 360:g}'])
+
+
 def main():
     text = BOARD.read_text()
     gerbers()
     bom(text)
+    jlc_assembly(text)
     assembly_plan(text)
-    print(f"wrote {GERBER_ZIP.name}, {BOM.name}, {OUT.name} in {HERE}")
+    print(f"wrote {GERBER_ZIP.name}, {BOM.name}, {JLC_BOM.name}, {JLC_CPL.name}, {OUT.name} in {HERE}")
 
 
 if __name__ == "__main__":

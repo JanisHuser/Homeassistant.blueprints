@@ -18,7 +18,7 @@ The board is **48.7 × 17 × 0.8 mm**, the size `rollo.scad` sets with `pcb_l` a
 
 West of the ESP32-H2, R5/R6 (the 22 Ω USB resistors) sit next to the USB-C at x = 10.3, and the crystal Y1 with L1, C1 and C2 sits south-west of the chip (x ≈ 10, y −1 to −4), between the 3V3 via of pins 30/31 and the antenna line. That order (USB pins north-west, crystal south-west, antenna south) is the only one in which the chip's west pins fan out on two layers without crossings.
 
-The status LED D2 sits on top at x = 36.2, y = +4.7 (2 × 2 mm, 0.84 mm tall), beside the red charge LED D1 at x = 34.1, y = +4.4, so one light window over that spot shows both.
+The status LEDs sit on top beside the red charge LED D1 (x = 34.1, y = +4.4): white D2 (0603) at x = 35.7, y = +4.7, and green D3 (0805) at x = 37.6, y = +4.7, so one light window over that spot shows all three. Their 100 Ω resistors R19 and R20 are below them. BOOT (SW1) is at x = 41.65.
 
 The motor's rear face sits at x = 42.2. Two short wires from its tabs come through the window in the sled wall behind it into the bay and are soldered to J2's pads (M1, M2) on the board's underside at x = 45; swapping them reverses the motor, as does `ROLLO_REVERSE` in the firmware. The spring-plate tab (cell minus) lies on J3's big pad at the rear edge; the plus lead from the button plate goes to J4 beside it.
 
@@ -38,13 +38,13 @@ All parts are JLCPCB/LCSC parts; the LCSC number is in each symbol's and footpri
 | Motor driver | AD116 (SOT-23-6) | C7463412 | E | 1.1 A, 1.8–6 V, standby under 10 µA. $0.05 instead of $2 for the DRV8833 |
 | USB-C | G-Switch GT-USB-7014C, mid-mount (sinks 1.6 mm) | C963373 | E | 5.1 kΩ on CC1/CC2, 22 Ω in D+/D−. Footprint drawn from the datasheet's recommended layout; the notch is part of the board outline |
 | Button | TS-1088-AR02016, 3.9 × 3 × 2 mm | C720477 | B | BOOT (GPIO 9) |
-| Status LED | Worldsemi WS2812B-2020-V6 (D2), 2 × 2 × 0.84 mm, 100 nF beside it (C20) | C52917434 | E | WS2812 protocol on GPIO 8, from 3V3. Rated 3.3–5.3 V, under 1 µA with the LEDs off, so it needs no supply switch. Its input leaves GPIO 8's pull-up working |
+| Status LEDs | White 0603 KT-0603W (D2), green 0805 KT-0805G (D3), 100 Ω each (R19, R20) | C2290, C2297, C25076 | B | Each from 3V3 through its resistor into a pin that pulls low to light it: D2 on GPIO 8, D3 on GPIO 9, which BOOT shares, so pressing BOOT lights D3 too. Neither pulls its pin down, so the strapping pull-ups still work, and off they draw nothing. About 2–5 mA each at 3.3 V (white and green need 2.6–3.1 V) |
 | Passives | 0402 resistors and capacitors, 10 µF 0603 | C25744, C25741, C26083, C25882, C11702, C25076, C25905, C25092, C17168, C1525, C52923, C1576, C19702 | B (6.8 pF and 2.4 kΩ: P) | |
 | Not assembled | J2 motor pads (underside), J3/J4 cell pads | | | Bare copper, soldered by hand |
 
-**Silkscreen:** labels at everything soldered by hand: M1/M2 on the underside, BAT+/BAT−, and BOOT. Every part's reference designator is on the top silkscreen too, for soldering by hand: 0.8 mm text where it fits, 0.6–0.7 mm in the crowded spots (C2, C11, C16, C20, R12, R15, R18, U2, U3, Y1), all with 0.15 mm strokes, and D2's inside its own outline. `production/place_silk_refs.py` placed them (run it with KiCad's Python); the minimum silk text height in the board setup is 0.6 mm for that. D2 has no silkscreen outline (it would overlap D1 and R15); its footprint is a copy of KiCad's `LED_WS2812B-2020_PLCC4_2.0x2.0mm` in `rollo_board.pretty`, whose pads match the V6 datasheet.
+**Silkscreen:** labels at everything soldered by hand: M1/M2 on the underside, BAT+/BAT−, and BOOT. Every part's reference designator is on the top silkscreen too, for soldering by hand: 0.8 mm text where it fits, 0.6–0.7 mm in the crowded spots (C2, C11, C16, D3, R12, R18, R19, R20, U2, U3, Y1), all with 0.15 mm strokes. R15's didn't fit after the status LEDs moved in. `production/place_silk_refs.py` placed them (run it with KiCad's Python); the minimum silk text height in the board setup is 0.6 mm for that. D2, D3, R19 and R20 have no silkscreen outlines (they would overlap D1, R15, Q1 and each other): their footprints are copies of KiCad's with the outline removed, `*_NoSilk` in `rollo_board.pretty`.
 
-**3D models:** KiCad 10 ships no model for the ESP32-H2's QFN footprint, so the board uses the same-size QFN model. The antenna, the USB-C and D2 have simple block models in `rollo_board.3dshapes`: `.wrl` for the 3D viewer and `.step` boxes of the same shape for the STL export (written by hand, since KiCad's STL export only takes STEP).
+**3D models:** KiCad 10 ships no model for the ESP32-H2's QFN footprint, so the board uses the same-size QFN model. The antenna and the USB-C have simple block models in `rollo_board.3dshapes`: `.wrl` for the 3D viewer and `.step` boxes of the same shape for the STL export (written by hand, since KiCad's STL export only takes STEP).
 
 **STL:** `rollo_board.stl` is the board with all parts, in mm, origin at the USB-C edge on the centre line: x along the board, +y the side away from the antenna, z = 0 the board's underside (top at 0.8). The USB-C reaches z = −0.8 and 2.36. Re-export it after changing the layout:
 
@@ -52,7 +52,7 @@ All parts are JLCPCB/LCSC parts; the LCSC number is in each symbol's and footpri
 /Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli pcb export stl --subst-models --user-origin 100x100mm -f -o rollo_board.stl rollo_board.kicad_pcb
 ```
 
-**Setup fees:** 9 Extended part types (ESP32-H2, crystal, antenna, two inductors, DW01A, AD116, USB-C, status LED). Every other part is Basic or Preferred.
+**Setup fees:** 8 Extended part types (ESP32-H2, crystal, antenna, two inductors, DW01A, AD116, USB-C). Every other part is Basic or Preferred.
 
 ## Charging
 
@@ -64,8 +64,8 @@ The USB-C faces the wall through an opening in the sled's nose. When the blind i
 |---|---|---|
 | 10, 11 | AD116 AIN, BIN | As AIN1/AIN2 in `firmware/main/board.h`. 100 kΩ pull-downs keep the motor off during boot. Both low: off, both high: brake |
 | 1 | Battery level | ADC1_CH0. The firmware doesn't read it yet |
-| 9 | BOOT button | Strapping pin, 10 kΩ pull-up |
-| 8 | Status LED D2 (WS2812) | Strapping pin with a 10 kΩ pull-up; high is needed for download mode. The LED's input draws under 1 µA, so the pull-up still wins |
+| 9 | BOOT button and green status LED D3 | Strapping pin, 10 kΩ pull-up. The firmware pulls it low to light D3 and doesn't read BOOT meanwhile |
+| 8 | White status LED D2 | Strapping pin with a 10 kΩ pull-up; high is needed for download mode. The LED hangs from 3V3, so it can't pull the pin down |
 | 26, 27 | USB D−, D+ | |
 | 0, 4, 23, 24 | Free | The AD116 has no sleep or fault pin. The firmware's sleep pin (GPIO 4) now drives nothing, which is harmless |
 
@@ -81,6 +81,6 @@ The USB-C faces the wall through an opening in the sled's nose. When the blind i
 - **Review the routing in KiCad.** Hand-routed and locked: the USB-C fanout and D+/D− pair (D− crosses under D+ through two vias), CC1/CC2, VBUS, the west side of the ESP32-H2 with the crystal, the antenna line, and the motor outputs AO1/AO2, which run along the bottom and top edges on B.Cu so they don't cut the ground plane through the protection circuit. Freerouting 2.2.4 routed the rest; 12 extra vias stitch the top ground pour to the bottom plane. The bottom plane is still cut by several power traces, so check the ground return around U2/U3/Q1.
 - **The crystal is close to the antenna line.** XTAL_P runs about 0.9 mm from the ANT trace between U1 and C21. Check the RF match and the crystal's frequency on the first boards.
 - **Supply voltage:** the H2 wants 3.0–3.6 V. Below about 3.3 V on the cell the LDO's output drops under that, so the firmware should stop the motor and sleep before then.
-- **Firmware:** read the battery level on GPIO 1. The status LED stays on GPIO 8 as on the Super Mini.
-- **D2 at 3.3 V is at the bottom of its range.** The WS2812B-2020-V6 is rated from 3.3 V; the XC6206 gives 3.3 V ± 2 %, and less when the cell drops below about 3.4 V. Check it lights correctly at the lowest cell voltage the firmware allows.
+- **Firmware:** read the battery level on GPIO 1.
+- **The status LEDs run on little headroom.** White and green need 2.6–3.1 V, leaving 0.2–0.7 V across the 100 Ω resistors at 3.3 V, and less when the cell drops below about 3.4 V. Check they are bright enough at the lowest cell voltage the firmware allows; a smaller resistor (Basic 0402s go down to 22 Ω) makes them brighter.
 - **Production files** for ordering the board and building it by hand are in [`production/`](production): Gerbers with the stencil layer, an LCSC parts list and a placement plan. Order it as 2 layers, 0.8 mm thick, smallest trace 0.15 mm, smallest hole 0.3 mm.

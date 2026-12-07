@@ -5,9 +5,10 @@
  * Shared by all products:
  * - BOOT button: a short press opens a pairing window (15 min, over the network) so another
  *   controller can join; holding it 10 s clears every pairing and restarts.
- * - Status LED: blue blinking = waiting to be paired, blue/white = pairing, green = just paired,
- *   cyan blinking = firmware update running, orange blinking = Thread network lost, white
- *   blinking = identify (the product calls led_override()), red = BOOT held. Off otherwise.
+ * - Status LEDs (white, green): white blinking = waiting to be paired, white/green = pairing,
+ *   green = just paired, both blinking = firmware update running, green blinking = Thread network
+ *   lost, white blinking fast = identify (the product calls led_override()), white = BOOT held.
+ *   Off otherwise.
  * - Recovery restarts: once after pairing, and after 5 min without a Thread parent.
  * - Firmware updates: awake and polling fast while one downloads; a new image that restarts
  *   before Matter is up is rolled back to the previous one by the bootloader.

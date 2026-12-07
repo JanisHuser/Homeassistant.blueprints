@@ -15,8 +15,10 @@ OLD_SHARED_TITLES = ("Kalender",)
 EVENT_NAME_SLOTS = 8  # event-name fields per calendar
 # Active from/until per event name; equal times = the event's own times.
 EVENT_TIMES_DEFAULT = ("00:00:00", "00:00:00")
+CONF_AREAS = "areas"  # HA areas the room spans; their entities are suggested
 CONF_VALVES = "valves"
 CONF_ROOM_SENSORS = "room_sensors"
+CONF_FLOOR_SENSORS = "floor_sensors"
 CONF_WEATHER = "weather"
 CONF_OUTDOOR_SENSOR = "outdoor_sensor"
 CONF_SCHEDULE = "schedule"
@@ -53,10 +55,19 @@ SAVINGS_WEIGHTS = {
 
 TEMP_MIN = 5.0
 TEMP_MAX = 28.0
+# Minimum floor temperature per room; 0 = off.
+FLOOR_MIN_OFF = 0.0
+FLOOR_MIN_MAX = 30.0
+# A floor sensor that disagrees with the model by more than this is only
+# trusted this far (sensor on a pipe, or at the wall).
+FLOOR_OFFSET_MAX_K = 5.0
 
 HORIZON_H = 24
 RETENTION_HORIZON_H = 72
 RETENTION_DROP_K = 1.0
+# Valve duty while the room cannot plan (no room temperature, or planning
+# failed): a quarter open keeps the floor from cooling down.
+FALLBACK_DUTY = 0.25
 MIN_SWITCH_MIN = 10  # shortest valve open or closed stretch inside a cycle
 LEARN_PAUSE_AFTER_WINDOW_MIN = 60
 FORECAST_MAX_AGE_MIN = 60

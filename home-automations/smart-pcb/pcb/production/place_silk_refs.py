@@ -63,7 +63,7 @@ def body(fp):
     return Box(min(b.x0 for b in boxes), min(b.y0 for b in boxes), max(b.x1 for b in boxes), max(b.y1 for b in boxes))
 
 
-INSIDE_FIRST = ("U", "Q", "Y", "SW", "J", "AE", "D2")
+INSIDE_FIRST = ("U", "Q", "Y", "SW", "J", "AE")
 
 
 def courtyard(fp):

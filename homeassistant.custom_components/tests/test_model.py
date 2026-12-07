@@ -83,8 +83,18 @@ def horizon(start_h: float, day: int) -> list:
     return steps
 
 
-def run(days: int, seed: int = 1, reversed_valve: bool = False):
-    """reversed_valve: the valve shuts when the model opens it, like a motor wired backwards."""
+def run(
+    days: int,
+    seed: int = 1,
+    reversed_valve: bool = False,
+    floor_min: float | None = None,
+    floor_sensor: bool = False,
+):
+    """reversed_valve: the valve shuts when the model opens it, like a motor wired backwards.
+
+    floor_min: keep the floor above this. floor_sensor: the planner gets the
+    simulated screed as a measured floor temperature.
+    """
     rng = random.Random(seed)
     room = SimRoom()
     rm = model.RoomModel()
@@ -96,7 +106,14 @@ def run(days: int, seed: int = 1, reversed_valve: bool = False):
         day = int(hour // 24)
         measured = round(room.room + rng.gauss(0, 0.05), 2)
         if step % CYCLE_STEPS == 0:
-            duty_plan = rm.plan(measured, horizon(hour, day), CYCLE_STEPS).duties
+            offset = room.floor - rm.floor_temp(measured) if floor_sensor else 0.0
+            duty_plan = rm.plan(
+                measured,
+                horizon(hour, day),
+                CYCLE_STEPS,
+                floor_min=floor_min,
+                floor_offset=offset,
+            ).duties
         duty = duty_plan[step % CYCLE_STEPS] if duty_plan else 0.0
         open_min = round(duty * CYCLE_STEPS * step_min)  # open at cycle start
         open_this_step = max(0, min(step_min, open_min - (step % CYCLE_STEPS) * step_min))
@@ -106,7 +123,7 @@ def run(days: int, seed: int = 1, reversed_valve: bool = False):
             temps.append(room.room)
         avg = sum(temps) / len(temps) + rng.gauss(0, 0.03)
         rm.observe(avg, outdoor_at(hour), sun_at(hour, day), open_this_step / step_min, True)
-        log.append((hour, room.room, open_this_step / step_min))
+        log.append((hour, room.room, open_this_step / step_min, room.floor))
     return rm, room, log
 
 
@@ -121,7 +138,7 @@ def test_learns_and_keeps_comfort():
     )
     assert rm.trusted
     # Last week: comfort periods within 0.5 K below target, not more than 1 K over.
-    last_week = [(h, t) for h, t, _ in log if h >= 14 * 24 and is_comfort(h)]
+    last_week = [(h, t) for h, t, *_ in log if h >= 14 * 24 and is_comfort(h)]
     worst_cold = max(COMFORT - t for _, t in last_week)
     worst_warm = max(t - COMFORT for _, t in last_week)
     print(f"last week in comfort: worst cold {worst_cold:.2f} K, worst warm {worst_warm:.2f} K")
@@ -134,8 +151,8 @@ def test_preheats_before_comfort():
     _, _, log = run(days=21)
     # Valve opens before 06:00 on the last days, and closes before 22:00.
     for day in range(18, 21):
-        pre = [d for h, _, d in log if day * 24 + 2 <= h < day * 24 + COMFORT_FROM_H]
-        late = [d for h, _, d in log if day * 24 + 20 <= h < day * 24 + 22]
+        pre = [d for h, _, d, _ in log if day * 24 + 2 <= h < day * 24 + COMFORT_FROM_H]
+        late = [d for h, _, d, _ in log if day * 24 + 20 <= h < day * 24 + 22]
         assert sum(pre) > 0, f"day {day}: no pre-heat"
         assert sum(late) < len(late), f"day {day}: heating right up to setback"
 
@@ -167,7 +184,7 @@ def test_heat_retention_matches_real_cooldown():
 def test_cools_at_night():
     """Outside comfort time the room drifts below the comfort target."""
     _, _, log = run(days=21)
-    night = [t for h, t, _ in log if h >= 14 * 24 and not is_comfort(h)]
+    night = [t for h, t, *_ in log if h >= 14 * 24 and not is_comfort(h)]
     mean = sum(night) / len(night)
     print(f"night mean {mean:.2f} °C")
     assert mean < COMFORT - 0.1
@@ -222,3 +239,33 @@ def test_reset_forgets_learning():
     rm, _, _ = run(days=3)
     rm.reset()
     assert rm.samples == 0 and not rm.trusted and rm.issues == []
+
+
+def test_floor_estimate_follows_screed():
+    """The learned floor estimate stays close to the simulated screed."""
+    rm, room, _ = run(days=14)
+    print(f"floor: real {room.floor:.2f}, estimated {rm.floor_temp(room.room):.2f}")
+    assert abs(rm.floor_temp(room.room) - room.floor) < 0.8
+
+
+def test_floor_never_gets_cold():
+    """With a floor minimum the screed stays above it day and night, also at
+    night when the room may cool to setback."""
+    floor_min = 23.0
+    _, _, plain = run(days=21)
+    assert min(f for h, *_, f in plain if h >= 14 * 24) < floor_min  # it would get colder
+    for sensor in (False, True):
+        _, _, log = run(days=21, floor_min=floor_min, floor_sensor=sensor)
+        coldest = min(f for h, *_, f in log if h >= 14 * 24)
+        print(f"floor sensor {sensor}: coldest floor in the last week {coldest:.2f} °C")
+        assert coldest > floor_min - 0.2
+
+
+def test_floor_minimum_plans_heat_on_a_warm_day():
+    """Room warm enough from the sun, floor cooling: the plan still heats."""
+    rm = model.RoomModel()
+    warm = [model.StepInput(outdoor=12.0, sun=0.5, target=SETBACK, comfort=False)] * 24
+    assert sum(rm.plan(21.0, warm, 2).duties) == 0
+    plan = rm.plan(21.0, warm, 2, floor_min=23.0)
+    assert sum(plan.duties) > 0
+    assert min(plan.floors[6:]) > 22.8

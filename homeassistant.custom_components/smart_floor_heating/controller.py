@@ -29,6 +29,7 @@ from .const import (
     CONF_COMFORT_TEMP,
     CONF_CYCLE,
     CONF_ECO_TEMP,
+    CONF_FLOOR_SENSORS,
     CONF_OPEN_SETPOINT,
     CONF_OUTDOOR_SENSOR,
     CONF_PRESENCE,
@@ -47,6 +48,9 @@ from .const import (
     DEFAULT_SAVINGS,
     DEFAULT_WINDOW_DELAY_MIN,
     DOMAIN,
+    FALLBACK_DUTY,
+    FLOOR_MIN_OFF,
+    FLOOR_OFFSET_MAX_K,
     FORECAST_MAX_AGE_MIN,
     HOME_STATES,
     HORIZON_H,
@@ -87,6 +91,8 @@ _LOGGER = logging.getLogger(__name__)
 STEP_MIN = int(STEP_H * 60)
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 RECOMMAND_AFTER = timedelta(minutes=15)
+FALLBACK_NO_ROOM_TEMP = "no room temperature"
+FALLBACK_PLANNING_FAILED = "planning failed"
 STRENGTH = [TARGET_LONG_AWAY, TARGET_AWAY, TARGET_ECO, TARGET_COMFORT]  # strongest first
 UNUSABLE = {STATE_UNAVAILABLE, STATE_UNKNOWN, None, ""}
 
@@ -129,6 +135,7 @@ class RoomController:
             "long_away_h": DEFAULT_LONG_AWAY_H,
             "own_temps": False,  # False: use the shared default temperatures
             "own_office": False,  # False: use the shared out-of-office times
+            "floor_min": FLOOR_MIN_OFF,  # the floor never cools below this; 0 = off
         }
         self.targets = {
             TARGET_COMFORT: float(self.conf.get(CONF_COMFORT_TEMP, DEFAULT_COMFORT_TEMP)),
@@ -142,6 +149,7 @@ class RoomController:
 
         # Live readings
         self.room_temp: float | None = None
+        self.floor_measured: float | None = None  # from the optional floor sensors
         self.outdoor_temp: float | None = None
         self.sun_now: float = 0.0
         self.window_open = False
@@ -156,6 +164,8 @@ class RoomController:
         self.open_minutes = 0
         self.retention_h: float | None = None
         self.next_heating: datetime | None = None
+        # Why the valves run at FALLBACK_DUTY instead of a plan, or None.
+        self.fallback_reason: str | None = None
         self.learning_status = "starting"
 
         self.valve_open: bool | None = None
@@ -261,6 +271,28 @@ class RoomController:
             return float(self.rules["long_away_h"])
         return float(shared.rules["long_away_h"])
 
+    @property
+    def floor_min(self) -> float | None:
+        """The floor temperature the room must not cool below, or None when off."""
+        value = float(self.rules.get("floor_min", FLOOR_MIN_OFF))
+        return value if value > FLOOR_MIN_OFF else None
+
+    @property
+    def floor_temp(self) -> float | None:
+        """Floor temperature now: the floor sensor, else the model's estimate."""
+        if self.floor_measured is not None:
+            return self.floor_measured
+        if self.room_temp is None:
+            return None
+        return self.model.floor_temp(self.room_temp)
+
+    def _floor_offset(self, model: RoomModel, room: float) -> float:
+        """Measured minus estimated floor now; 0 without a floor sensor."""
+        if self.floor_measured is None:
+            return 0.0
+        offset = self.floor_measured - model.floor_temp(room)
+        return min(max(offset, -FLOOR_OFFSET_MAX_K), FLOOR_OFFSET_MAX_K)
+
     async def async_set_target(self, kind: str, value: float) -> None:
         self.targets[kind] = value
         await self._changed()
@@ -342,7 +374,10 @@ class RoomController:
         # Replan each cycle, and right away if there was no room temperature
         # at the last plan (sensors still starting after a restart).
         if minute_of_day % self.cycle_min == 0 or (
-            self.plan is None and self.hvac_on and self.room_temp is not None
+            self.plan is None
+            and self.hvac_on
+            and self.room_temp is not None
+            and self.fallback_reason != FALLBACK_PLANNING_FAILED
         ):
             await self._replan(now)
         elif self.plan is not None and self.plan_start is not None:
@@ -356,6 +391,7 @@ class RoomController:
 
     def _sample(self, now: datetime) -> None:
         self.room_temp = _mean(self._numbers(self.conf.get(CONF_ROOM_SENSORS, [])))
+        self.floor_measured = _mean(self._numbers(self.conf.get(CONF_FLOOR_SENSORS, [])))
         outdoor = _mean(self._numbers([self.conf.get(CONF_OUTDOOR_SENSOR)]))
         weather = self._state(self.conf.get(CONF_WEATHER))
         if outdoor is None and weather is not None:
@@ -492,9 +528,13 @@ class RoomController:
             await self._refresh_inputs(now)
             room = self.room_temp
             start = self._cycle_start(now)
-            if room is None or not self.hvac_on:
+            if not self.hvac_on:
+                self.fallback_reason = None
                 self.plan, self.plan_start = None, start
                 self.duty, self.open_minutes, self.next_heating = 0.0, 0, None
+                return
+            if room is None:
+                self._fall_back(now, start, FALLBACK_NO_ROOM_TEMP)
                 return
             steps = self._horizon(start, HORIZON_H)
             snapshot = RoomModel.from_dict(self.model.to_dict())
@@ -505,8 +545,11 @@ class RoomController:
                 self.steps_per_cycle,
                 self.w_energy,
                 self.w_setback,
+                self.floor_min,
+                self._floor_offset(snapshot, room),
             )
             self.plan, self.plan_start = plan, start
+            self.fallback_reason = None
             self.plan_targets = [step.target for step in steps]
             self.duty = sum(plan.duties[: self.steps_per_cycle]) / self.steps_per_cycle
             self.open_minutes = _open_minutes(self.duty, self.cycle_min)
@@ -522,8 +565,25 @@ class RoomController:
             )
         except Exception:  # never let a planning bug stop the heating loop
             _LOGGER.exception("Planning failed for %s", self.entry.title)
+            start = self._cycle_start(now)
+            if self.plan is None or self.plan_start != start:  # no plan for this cycle
+                self._fall_back(now, start, FALLBACK_PLANNING_FAILED)
         finally:
             self._replanning = False
+
+    def _fall_back(self, now: datetime, start: datetime, reason: str) -> None:
+        """Run the valves at FALLBACK_DUTY instead of shutting them while there is no plan."""
+        if reason != self.fallback_reason:
+            _LOGGER.warning(
+                "%s: %s, valves run at %d%%", self.entry.title, reason, round(100 * FALLBACK_DUTY)
+            )
+        self.fallback_reason = reason
+        self.plan, self.plan_start = None, start
+        self.duty = FALLBACK_DUTY
+        # Never below the shortest switch time, which would round a short cycle to shut.
+        self.open_minutes = max(_open_minutes(FALLBACK_DUTY, self.cycle_min), MIN_SWITCH_MIN)
+        in_cycle = now < start + timedelta(minutes=self.open_minutes)
+        self.next_heating = now if in_cycle else start + timedelta(minutes=self.cycle_min)
 
     def _next_heating(self, now: datetime, start: datetime, plan: Plan) -> datetime | None:
         if self.open_minutes and now < start + timedelta(minutes=self.open_minutes):
@@ -845,6 +905,7 @@ class RoomController:
                 {
                     "time": (self.plan_start + timedelta(minutes=STEP_MIN * (i + 1))).isoformat(),
                     "temperature": round(self.plan.temps[i], 2),
+                    "floor": round(self.plan.floors[i], 2) if i < len(self.plan.floors) else None,
                     "valve": round(100 * sum(duties) / len(duties)),
                     "target": self.plan_targets[i] if i < len(self.plan_targets) else None,
                 }

@@ -4,10 +4,12 @@ menu "Valve head"
 
     config VALVE_TRAVEL_MS
         int "Motor run time for a full stroke (ms)"
-        default 3300
+        default 122000
         help
-            Time the lock motor needs for the 7.1 mm stroke (scaled from 1600 ms for 3.4 mm). Measure it once; the motor
-            runs this long plus VALVE_OVERRUN_MS and then stalls against the hard stop.
+            Time the motor needs for the 7.1 mm stroke: the rollo's ~7 rpm N20 turns the M3 screw (0.5 mm per turn)
+            through the 1:1 printed gearbox, so 14.2 turns take ~122 s. Measure it once; the motor runs this long
+            plus VALVE_OVERRUN_MS and then stalls against the hard stop. Too long makes the stall last longer, and
+            this motor pushes hard: measure, don't guess high.
 
     config VALVE_OVERRUN_MS
         int "Extra run time against the hard stop (ms)"

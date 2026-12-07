@@ -3,11 +3,23 @@
     "step": {
       "user": {
         "title": "Add a floor-heated room",
-        "description": "One entry per room. The controller learns how the room heats up and cools down, then plans the valve ahead of time.",
+        "description": "One entry per room. The controller learns how the room heats up and cools down, then plans the valves ahead of time.",
         "data": {
           "name": "Room",
+          "areas": "Areas"
+        },
+        "data_description": {
+          "name": "Optional with areas: then the area names are used.",
+          "areas": "Home Assistant areas of this room. Rooms that share their air, like an open kitchen and living room, belong in one room: pick all their areas. Two separate rooms would fight, because the warmer one keeps the other's valve shut."
+        }
+      },
+      "entities": {
+        "title": "{name}",
+        "description": "Valves, sensors and windows found in the room's areas are already filled in; check them. Valve heads on the manifold go under Valves, not under room sensors.",
+        "data": {
           "valves": "Valves",
           "room_sensors": "Room temperature sensors and thermostats",
+          "floor_sensors": "Floor temperature sensors",
           "weather": "Weather",
           "outdoor_sensor": "Outdoor temperature sensor",
           "schedule": "Schedule",
@@ -26,6 +38,7 @@
         "data_description": {
           "valves": "Thermostats, valve heads or valves (e.g. the DIY Matter valve head) on the floor-heating manifold. They are only opened and closed; the room sensor decides.",
           "room_sensors": "Temperature sensors and room thermostats in the room itself, not the valve heads on the manifold. With several, their average is used.",
+          "floor_sensors": "Optional. A sensor in or on the floor (e.g. a thermostat's floor probe). Without one, the floor temperature is estimated from the learned model.",
           "weather": "For the outdoor and sun forecast.",
           "outdoor_sensor": "Optional, used instead of the weather's current temperature.",
           "schedule": "A schedule helper: on means comfort, off means eco. Can be changed later on the room's settings entities.",
@@ -39,7 +52,9 @@
       }
     },
     "error": {
-      "missing_entities": "Pick at least one valve and one room sensor."
+      "missing_entities": "Pick at least one valve and one room sensor.",
+      "missing_name": "Give the room a name or pick at least one area.",
+      "valve_in_use": "{valve} is already a valve of {room}. Two rooms must not drive the same valve: remove it there, or delete that room if this one replaces it."
     },
     "abort": {
       "already_configured": "This already exists."
@@ -48,11 +63,22 @@
   "options": {
     "step": {
       "init": {
+        "title": "Room areas",
+        "description": "Valves, sensors and windows of a newly added area are added on the next page. Removing an area removes nothing; take its entities out on the next page.",
+        "data": {
+          "areas": "Areas"
+        },
+        "data_description": {
+          "areas": "Home Assistant areas of this room. Rooms that share their air, like an open kitchen and living room, belong in one room: pick all their areas. Two separate rooms would fight, because the warmer one keeps the other's valve shut."
+        }
+      },
+      "entities": {
         "title": "Room settings",
         "description": "Temperatures, schedule, calendars and out-of-office times are set with the room's entities (for example on the Heizung dashboard).",
         "data": {
           "valves": "Valves",
           "room_sensors": "Room temperature sensors and thermostats",
+          "floor_sensors": "Floor temperature sensors",
           "weather": "Weather",
           "outdoor_sensor": "Outdoor temperature sensor",
           "windows": "Windows and doors",
@@ -67,6 +93,7 @@
         "data_description": {
           "valves": "Thermostats, valve heads or valves (e.g. the DIY Matter valve head) on the floor-heating manifold. They are only opened and closed; the room sensor decides.",
           "room_sensors": "Temperature sensors and room thermostats in the room itself, not the valve heads on the manifold. With several, their average is used.",
+          "floor_sensors": "Optional. A sensor in or on the floor (e.g. a thermostat's floor probe). Without one, the floor temperature is estimated from the learned model.",
           "weather": "For the outdoor and sun forecast.",
           "outdoor_sensor": "Optional, used instead of the weather's current temperature.",
           "window_delay": "Close the valve only after a window has been open this long. Short airing doesn't matter to a floor.",
@@ -77,6 +104,10 @@
           "closed_setpoint": "Default: the valve's minimum."
         }
       }
+    },
+    "error": {
+      "missing_entities": "Pick at least one valve and one room sensor.",
+      "valve_in_use": "{valve} is already a valve of {room}. Two rooms must not drive the same valve: remove it there, or delete that room if this one replaces it."
     }
   },
   "selector": {
@@ -132,9 +163,15 @@
       },
       "away_delay": {
         "name": "Away delay"
+      },
+      "floor_min_temp": {
+        "name": "Minimum floor temperature"
       }
     },
     "sensor": {
+      "floor_temperature": {
+        "name": "Floor temperature"
+      },
       "heat_retention": {
         "name": "Heat retention"
       },

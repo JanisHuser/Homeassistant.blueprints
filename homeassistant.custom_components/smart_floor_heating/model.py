@@ -9,7 +9,8 @@ exactly
 
     screed = smooth(room) + g * smooth(duty)
 
-where smooth() is a first-order filter with time constant floor_tau. That
+where smooth() is a first-order filter with time constant floor_tau, and
+g = b / e (the screed gives e of its excess to the room per step). That
 makes the room equation linear in its unknowns, in steps of STEP_H hours:
 
     room[k+1] = room[k] + a * (outdoor[k] - room[k])
@@ -86,6 +87,16 @@ DEFAULT_W_WARM_SETBACK = 0.5  # set per room ("savings")
 SETBACK_SLACK_K = 0.3
 DEFAULT_W_ENERGY = 0.15
 DUTY_LEVELS = (0.0, 0.25, 0.5, 0.75, 1.0)
+# Minimum floor temperature: being below it costs more than a cold room in
+# comfort time, at any time of day, so the floor never cools below it.
+W_COLD_FLOOR = 20.0
+# Planned for this much above the minimum, so model error and the dips
+# between valve cycles don't take the real floor below it.
+FLOOR_MARGIN_K = 0.3
+# The floor estimate is room + g * smooth(duty) with g = b / e. A learned e
+# near zero would make g explode, so it is bounded.
+E_FLOOR_MIN = 0.02
+FLOOR_GAIN_MAX_K = 15.0
 PLAN_PASSES = 3
 
 
@@ -234,6 +245,11 @@ class Params:
         return self.b / STEP_H
 
     @property
+    def floor_gain_k(self) -> float:
+        """How much warmer than the room the screed gets with the valve always open, in K."""
+        return min(self.b / max(self.e, E_FLOOR_MIN), FLOOR_GAIN_MAX_K)
+
+    @property
     def tau_h(self) -> float:
         """Cool-down time constant of room and screed together, valve shut.
 
@@ -267,6 +283,7 @@ class StepInput:
 class Plan:
     duties: list[float]  # one per step
     temps: list[float]  # predicted room temperature at the end of each step
+    floors: list[float] = field(default_factory=list)  # predicted floor, same steps
 
 
 class RoomModel:
@@ -398,19 +415,33 @@ class RoomModel:
     def simulate(
         self, room: float, steps: list[StepInput], duties: list[float]
     ) -> list[float]:
+        return self.simulate_with_floor(room, steps, duties)[0]
+
+    def floor_temp(self, room: float) -> float:
+        """Estimated screed temperature now, from the model's floor state."""
+        best = self.best
+        floor_room = room if best.floor_room is None else best.floor_room
+        return floor_room + self.params().floor_gain_k * best.floor_duty
+
+    def simulate_with_floor(
+        self, room: float, steps: list[StepInput], duties: list[float]
+    ) -> tuple[list[float], list[float]]:
+        """Room and estimated floor temperature at the end of each step."""
         params = self.params()
         p = params.as_tuple
+        g = params.floor_gain_k
         k = min(1.0, STEP_H / params.floor_tau_h)
         best = self.best
         floor_duty = best.floor_duty
         floor_room = room if best.floor_room is None else best.floor_room
-        temps = []
+        temps, floors = [], []
         for step, duty in zip(steps, duties):
             room = _room_step(p, room, step.outdoor, step.sun, floor_duty, floor_room)
             floor_duty += (duty - floor_duty) * k
             floor_room += (room - floor_room) * k
             temps.append(room)
-        return temps
+            floors.append(floor_room + g * floor_duty)
+        return temps, floors
 
     def plan(
         self,
@@ -419,6 +450,8 @@ class RoomModel:
         steps_per_cycle: int,
         w_energy: float = DEFAULT_W_ENERGY,
         w_setback: float = DEFAULT_W_WARM_SETBACK,
+        floor_min: float | None = None,
+        floor_offset: float = 0.0,
     ) -> Plan:
         """Pick a duty per valve cycle over the horizon (receding horizon).
 
@@ -427,11 +460,15 @@ class RoomModel:
         warmer during setback, and energy. Pre-heat
         before comfort and coasting before setback come out of this on their
         own, because the model knows how slow the floor is.
+
+        floor_min: the floor must not cool below this, at any time (None: off).
+        floor_offset: measured minus estimated floor now, added to the
+        predicted floor (from a floor sensor; 0 without one).
         """
         n_cycles = math.ceil(len(steps) / steps_per_cycle)
         p = self.params()
         choice = [
-            min(DUTY_LEVELS, key=lambda lv: abs(lv - _hold_duty(p, s)))
+            min(DUTY_LEVELS, key=lambda lv: abs(lv - _hold_duty(p, s, floor_min)))
             for s in steps[::steps_per_cycle]
         ]
 
@@ -440,9 +477,11 @@ class RoomModel:
 
         def cost(c: list[float]) -> float:
             duties = expand(c)
-            return _cost(
-                steps, self.simulate(room, steps, duties), duties, w_energy, w_setback
-            )
+            temps, floors = self.simulate_with_floor(room, steps, duties)
+            total = _cost(steps, temps, duties, w_energy, w_setback)
+            if floor_min is not None:
+                total += _floor_cost(floors, floor_min + FLOOR_MARGIN_K - floor_offset)
+            return total
 
         best = cost(choice)
         for _ in range(PLAN_PASSES):
@@ -460,7 +499,10 @@ class RoomModel:
             if not improved:
                 break
         duties = expand(choice)
-        return Plan(duties=duties, temps=self.simulate(room, steps, duties))
+        temps, floors = self.simulate_with_floor(room, steps, duties)
+        return Plan(
+            duties=duties, temps=temps, floors=[f + floor_offset for f in floors]
+        )
 
     def hours_until(
         self,
@@ -511,7 +553,19 @@ def _cost(
     return total
 
 
-def _hold_duty(p: Params, step: StepInput) -> float:
-    """Duty that holds the step's target in steady state (screed at room)."""
+def _floor_cost(floors: list[float], floor_min: float) -> float:
+    total = 0.0
+    for floor in floors:
+        cold = floor_min - floor
+        if cold > 0:
+            total += W_COLD_FLOOR * cold * cold
+    return total
+
+
+def _hold_duty(p: Params, step: StepInput, floor_min: float | None = None) -> float:
+    """Duty that holds the step's target, and the floor minimum, in steady state."""
     need = p.a * (step.target - step.outdoor) - p.c * step.sun - p.d
-    return min(max(need / p.b, 0.0), 1.0)
+    duty = need / p.b
+    if floor_min is not None:
+        duty = max(duty, (floor_min - step.target) / p.floor_gain_k)
+    return min(max(duty, 0.0), 1.0)

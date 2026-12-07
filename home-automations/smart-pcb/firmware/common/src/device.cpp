@@ -18,7 +18,12 @@
 #include <app/icd/server/ICDNotifier.h>
 #include <app-common/zap-generated/attributes/Accessors.h>
 
-#include <button_gpio.h>
+#include <atomic>
+
+#include <driver/gpio.h>
+#include <esp_sleep.h>
+
+#include <button_interface.h>
 #include <iot_button.h>
 
 static const char *TAG = "device";
@@ -228,7 +233,7 @@ static void reset_pairings(intptr_t)
     esp_matter::factory_reset();  // erases the pairings and restarts
 }
 
-/** Holding BOOT this long clears every pairing; the LED turns red after BUTTON_HINT_TIME. */
+/** Holding BOOT this long clears every pairing; the white LED comes on after BUTTON_HINT_TIME. */
 static constexpr auto BUTTON_RESET_TIME = 10s;
 static constexpr auto BUTTON_HINT_TIME = 1s;
 
@@ -259,19 +264,99 @@ static void button_released(void *, void *)
     }
 }
 
-/**
- * BOOT button through Espressif's button component, as in their ICD example: with power save on,
- * it wakes the chip from light sleep on a press and lets it sleep again in between.
+/*
+ * BOOT shares GPIO 9 with the green status LED, so the button component gets its own small driver instead
+ * of its GPIO one: while the LED pulls the pin low, BOOT reads as released and doesn't wake the chip.
+ * Otherwise it does what the GPIO driver does with power save on (as in Espressif's ICD example): the
+ * pin is held through light sleep, a press wakes the chip, and the component ticks only while pressed.
+ * led_init() has set the pin up already.
  */
+static std::atomic<bool> boot_waiting;  // button component idle, waiting for a press to wake it
+
+static uint8_t boot_level(button_driver_t *)
+{
+    if (led_green_driving()) {
+        return 0;
+    }
+    return gpio_get_level(PIN_BUTTON) == BUTTON_PRESSED_LEVEL ? 1 : 0;
+}
+
+static void boot_wake(bool on)
+{
+    if (on) {
+        gpio_wakeup_enable(PIN_BUTTON, GPIO_INTR_LOW_LEVEL);
+#if CONFIG_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP
+        esp_sleep_enable_ext1_wakeup_io(1ULL << PIN_BUTTON, ESP_EXT1_WAKEUP_ANY_LOW);
+#endif
+        gpio_intr_enable(PIN_BUTTON);
+    } else {
+        gpio_intr_disable(PIN_BUTTON);
+        gpio_wakeup_disable(PIN_BUTTON);
+#if CONFIG_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP
+        esp_sleep_disable_ext1_wakeup_io(1ULL << PIN_BUTTON);
+#endif
+    }
+}
+
+static esp_err_t boot_enter_power_save(button_driver_t *)
+{
+    boot_waiting = true;
+    if (!led_green_driving()) {  // else boot_led_released() arms it
+        boot_wake(true);
+    }
+    return ESP_OK;
+}
+
+static esp_err_t boot_exit_power_save(button_driver_t *)
+{
+    boot_waiting = false;
+    boot_wake(false);
+    return ESP_OK;
+}
+
+static void boot_led_released()
+{
+    if (boot_waiting) {
+        boot_wake(true);
+    }
+}
+
+static int32_t boot_gpio_num(button_driver_t *)
+{
+    return PIN_BUTTON;
+}
+
+static void IRAM_ATTR boot_isr(void *)
+{
+    iot_button_power_save_wakeup_isr(PIN_BUTTON);
+}
+
+static button_driver_t boot_driver = {
+    .enable_power_save = true,
+    .get_key_level = boot_level,
+    .enter_power_save = boot_enter_power_save,
+    .exit_power_save = boot_exit_power_save,
+    .get_gpio_num = boot_gpio_num,
+};
+
 static void button_init()
 {
+#if CONFIG_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP
+    gpio_hold_en(PIN_BUTTON);  // the pin is let go of only while the green LED pulls it (led.cpp)
+#else
+    esp_sleep_enable_gpio_wakeup();
+#endif
+    led_on_green_released(boot_led_released);
     const button_config_t button_config = {.long_press_time = static_cast<uint16_t>(to_ms(BUTTON_HINT_TIME))};
-    const button_gpio_config_t gpio_config = {.gpio_num = PIN_BUTTON, .active_level = BUTTON_PRESSED_LEVEL, .enable_power_save = true};
     button_handle_t button = nullptr;
-    if (iot_button_new_gpio_device(&button_config, &gpio_config, &button) != ESP_OK) {
+    if (iot_button_create(&button_config, &boot_driver, &button) != ESP_OK) {
         ESP_LOGE(TAG, "No BOOT button");
         return;
     }
+    gpio_set_intr_type(PIN_BUTTON, GPIO_INTR_LOW_LEVEL);
+    gpio_install_isr_service(ESP_INTR_FLAG_IRAM);  // ESP_ERR_INVALID_STATE if already installed: fine
+    gpio_isr_handler_add(PIN_BUTTON, boot_isr, nullptr);
+    boot_enter_power_save(&boot_driver);
     button_event_args_t reset_args = {};
     reset_args.long_press.press_time = static_cast<uint16_t>(to_ms(BUTTON_RESET_TIME));
     iot_button_register_cb(button, BUTTON_SINGLE_CLICK, nullptr, button_click, nullptr);

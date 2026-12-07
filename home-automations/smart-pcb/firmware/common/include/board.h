@@ -17,8 +17,8 @@
 #define PIN_MOTOR_IN1   GPIO_NUM_10  // -> DRV8833 AIN1 (GPIO 2 and 3 are strapping pins)
 #define PIN_MOTOR_IN2   GPIO_NUM_11  // -> DRV8833 AIN2
 #define PIN_MOTOR_SLEEP GPIO_NUM_4   // -> DRV8833 nSLEEP / STBY (high = on); not connected on the smart PCB
-#define PIN_RGB_LED     GPIO_NUM_8   // WS2812 status LED: D2 on the smart PCB, or the dev board's (led.cpp)
-#define PIN_BUTTON      GPIO_NUM_9   // BOOT button (SW1)
+#define PIN_LED_WHITE   GPIO_NUM_8   // white status LED D2, lit by pulling low (led.cpp)
+#define PIN_BUTTON      GPIO_NUM_9   // BOOT button (SW1), also the green status LED D3 (led.cpp)
 
 constexpr uint32_t GPIO_LEVEL_LOW = 0;
 constexpr uint32_t GPIO_LEVEL_HIGH = 1;

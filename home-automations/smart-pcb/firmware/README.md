@@ -13,7 +13,7 @@ firmware/
   common/                the same for every product
     include/             board.h, led.h, device.h, product.h, units.h
     src/                 board.cpp, led.cpp, device.cpp, product.cpp
-                         board: pins, DRV8833 motor driver, battery ADC; led: status LED;
+                         board: pins, DRV8833 motor driver, battery ADC; led: status LEDs;
                          device: sleep, BOOT button, pairing, LED states, restarts, updates,
                          battery, diagnostics; product.h: the Product interface
   products/              one folder per product; only the selected one is compiled
@@ -77,7 +77,7 @@ Home Assistant's Matter Server sends updates over Thread:
 3. Once: in the Matter Server app's configuration, turn on **Enable test-net DCL usage** (the products use Matter's test vendor ID). If the server still ignores the folder, also add `OTA_PROVIDER_DIR=/config/updates` under **Matter Server environment variables**. Restart the app.
 4. Start the update in the Matter Server's web UI (the device's node → **Update**).
 
-While it downloads, the device stays awake, asks its Thread parent for the next block every 50 ms (`SMART_PCB_UPDATE_POLL_MS`) instead of every 5 s, and the LED blinks cyan: a few minutes. It keeps working meanwhile, then restarts into the new version; pairing and settings stay. If the new version restarts before Matter is up (a crash at start-up), the bootloader goes back to the previous version by itself. A device gives up and sleeps again if an update hasn't finished after an hour.
+While it downloads, the device stays awake, asks its Thread parent for the next block every 50 ms (`SMART_PCB_UPDATE_POLL_MS`) instead of every 5 s, and both LEDs blink: a few minutes. It keeps working meanwhile, then restarts into the new version; pairing and settings stay. If the new version restarts before Matter is up (a crash at start-up), the bootloader goes back to the previous version by itself. A device gives up and sleeps again if an update hasn't finished after an hour.
 
 All products currently share Matter's test vendor and product ID (`0xFFF1` / `0x8000`, from the test certificates the pairing code belongs to), and the Matter Server tells products apart only by those and the version. So only put one product's update into the folder at a time, or one with a version number the other products are already past.
 
@@ -93,7 +93,7 @@ The code comes from the test certificates in esp-matter. Home Assistant accepts 
 
 - **Sleep:** sleepy Thread end device (ICD). It polls its parent every 5 s, so a command takes up to ~5 s to arrive, and light-sleeps in between. It stays awake while a pairing window is open, so pairing over Bluetooth doesn't stall, and after a pairing, so the controller can read it in; it then restarts once, 3 minutes after the last pairing step, because shutting down Bluetooth after pairing leaves the ESP32-H2's Thread reception broken in light sleep. Without a Thread parent for 5 minutes it restarts to recover.
 - **BOOT button:** a short press opens a pairing window for 15 minutes, so a second controller can add the device ("already in use by another ecosystem", code 3497-011-2332). Holding it for 10 seconds clears every pairing and restarts, ready to pair again.
-- **Status LED** (WS2812 on GPIO 8): blue blinking = waiting to be paired, blue/white alternating = pairing, green for 2 s = paired, cyan blinking = firmware update running, orange blinking = Thread network lost, white blinking = identify, red = BOOT held (blinking: pairings are being cleared). Off in normal operation, to save the battery. No LED at all after power-on, not even with BOOT held: the firmware isn't starting; read the serial log over USB.
+- **Status LEDs** (white on GPIO 8, green on GPIO 9): white blinking = waiting to be paired, white/green alternating = pairing, green for 2 s = paired, both blinking = firmware update running, green blinking = Thread network lost, white blinking fast = identify, white = BOOT held (blinking fast: pairings are being cleared). BOOT shares its pin with the green LED, so pressing it lights green too, and while the firmware lights green it can't see BOOT: a press then counts from the next dark moment, at most a second later. Off in normal operation, to save the battery. No LED at all after power-on, only green with BOOT held: the firmware isn't starting; read the serial log over USB.
 - **Battery:** BatVoltage, BatPercentRemaining (3.3 V = 0 %, 4.15 V = 100 %) and BatChargeLevel on the root endpoint, read after every motor stop and once an hour (`SMART_PCB_BATTERY_INTERVAL_MIN`). The board's protection cuts the cell off when it is empty.
 - **Firmware updates and rollback:** see [Update over Matter](#update-over-matter).
 - **Endpoint names:** every switch endpoint carries its name in a Fixed Label cluster (`ha_entitylabel`, at most 16 characters, `common/src/labels.cpp`), so Home Assistant shows "<device> (Motor forward)" instead of "Switch 3". Home Assistant reads the labels when it pairs the device; for one paired before, re-interview it in the Matter Server's web UI.
@@ -109,8 +109,8 @@ Every product runs on the smart PCB's ESP32-H2 (an ESP32-H2 dev board wired the 
 | 10 | DRV8833 IN1 |
 | 11 | DRV8833 IN2 |
 | 4 | DRV8833 nSLEEP / STBY (not connected on the smart PCB) |
-| 8 | WS2812 status LED (D2) |
-| 9 | BOOT button (SW1) |
+| 8 | White status LED (D2), lit by pulling low |
+| 9 | BOOT button (SW1), also the green status LED (D3) |
 
 The pins live in `common/include/board.h`.
 

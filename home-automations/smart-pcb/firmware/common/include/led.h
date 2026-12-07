@@ -1,40 +1,46 @@
-/* Status LED: one colour, solid or blinking. Boards without an RGB LED (PIN_RGB_LED) ignore it. */
+/* Status LEDs of the smart PCB: white (D2, GPIO 8) and green (D3, GPIO 9, shared with BOOT), each off,
+   solid or blinking. A pin pulls low to light its LED. */
 #pragma once
 
 #include <cstdint>
 
 #include "units.h"
 
-/* Colours, 0xRRGGBB. */
-constexpr uint32_t RGB_OFF = 0x000000;
-constexpr uint32_t RGB_RED = 0xff0000;
-constexpr uint32_t RGB_GREEN = 0x00ff00;
-constexpr uint32_t RGB_BLUE = 0x0000ff;
-constexpr uint32_t RGB_ORANGE = 0xff6000;
-constexpr uint32_t RGB_CYAN = 0x00ffff;
-constexpr uint32_t RGB_WHITE = 0xffffff;
+/* Which LEDs are lit, as a bit mask. */
+constexpr uint8_t LEDS_NONE = 0;
+constexpr uint8_t LED_WHITE = 1 << 0;
+constexpr uint8_t LED_GREEN = 1 << 1;
+constexpr uint8_t LEDS_BOTH = LED_WHITE | LED_GREEN;
 
 constexpr std::chrono::milliseconds SOLID = 0ms;
 
 struct led_look_t {
-    uint32_t rgb;
+    uint8_t leds;
     std::chrono::milliseconds blink;  // half period, or SOLID
-    uint32_t rgb_alt;                 // colour of the other blink phase
+    uint8_t leds_alt;                 // LEDs lit in the other blink phase
 };
 
-constexpr led_look_t LED_OFF{RGB_OFF, SOLID, RGB_OFF};
-constexpr led_look_t LED_PAIRING{RGB_BLUE, 500ms, RGB_OFF};       // waiting to be paired
-constexpr led_look_t LED_JOINING{RGB_BLUE, 250ms, RGB_WHITE};     // pairing in progress: blue / white
-constexpr led_look_t LED_PAIRED{RGB_GREEN, SOLID, RGB_OFF};       // shown for a moment after pairing
-constexpr led_look_t LED_NO_THREAD{RGB_ORANGE, 1s, RGB_OFF};      // paired, Thread network lost
-constexpr led_look_t LED_UPDATING{RGB_CYAN, 1s, RGB_OFF};         // firmware update downloading / applying
-constexpr led_look_t LED_IDENTIFY{RGB_WHITE, 150ms, RGB_OFF};
-constexpr led_look_t LED_RESETTING{RGB_RED, SOLID, RGB_OFF};      // BOOT held
-constexpr led_look_t LED_RESET{RGB_RED, 100ms, RGB_OFF};          // BOOT held long enough: clearing pairings
+constexpr led_look_t LED_OFF{LEDS_NONE, SOLID, LEDS_NONE};
+constexpr led_look_t LED_PAIRING{LED_WHITE, 500ms, LEDS_NONE};    // waiting to be paired
+constexpr led_look_t LED_JOINING{LED_WHITE, 250ms, LED_GREEN};    // pairing in progress: white / green
+constexpr led_look_t LED_PAIRED{LED_GREEN, SOLID, LEDS_NONE};     // shown for a moment after pairing
+constexpr led_look_t LED_NO_THREAD{LED_GREEN, 1s, LEDS_NONE};     // paired, Thread network lost
+constexpr led_look_t LED_UPDATING{LEDS_BOTH, 1s, LEDS_NONE};      // firmware update downloading / applying
+constexpr led_look_t LED_IDENTIFY{LED_WHITE, 150ms, LEDS_NONE};
+/* While BOOT is held, the button itself lights the green LED; these only drive the white one. */
+constexpr led_look_t LED_RESETTING{LED_WHITE, SOLID, LEDS_NONE};  // BOOT held
+constexpr led_look_t LED_RESET{LED_WHITE, 100ms, LEDS_NONE};      // BOOT held long enough: clearing pairings
 
+/* Sets up both pins; call before the BOOT button is set up. */
 void led_init();
 /* What the device state calls for. */
 void led_set(led_look_t look);
 /* Shown over led_set() until led_override_clear(), e.g. while identifying. */
 void led_override(led_look_t look);
 void led_override_clear();
+
+/* True while the green LED pulls GPIO 9 low: BOOT can't be read then. */
+bool led_green_driving();
+/* Called each time the green LED lets go of GPIO 9 again, so the button can be read (and wake the chip)
+   again. */
+void led_on_green_released(void (*callback)());
