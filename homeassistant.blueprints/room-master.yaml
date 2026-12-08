@@ -11,14 +11,14 @@ blueprint:
       Bright sources (a separate input) turn the room ON with Bright instead.
 
     Double press (event entities, e.g. IKEA BILRESA):
-      -> ON with Bright (or cycle Dim -> Bright -> Night, see "Double press")
+      -> ON with Bright (or toggle Dim <-> Bright, see "Double press")
 
     Quick double flip of a wall switch (Long press = "Bright"):
       -> ON with Bright
 
     Long press (event entities):
       Master ON  -> dims or brightens the "Dimmable lights" while held
-      Master OFF -> ON with Night (or Dim if there is no Night scene)
+      Master OFF -> ON with Dim
 
     Master switched from HA / HomeKit / another automation:
       ON -> Dim, OFF -> Off scene
@@ -112,18 +112,6 @@ blueprint:
             - scene
           reorder: false
           multiple: false
-    scene_night:
-      name: Night scene (optional)
-      description: |
-        Used by a long press while the room is off and as the third step of the double-press cycle. Leave empty to keep the room two-tier (Bright / Dim).
-      default: []
-      selector:
-        entity:
-          filter:
-          - domain:
-            - scene
-          reorder: false
-          multiple: false
     lights:
       name: Dimmable lights (optional)
       description: |
@@ -144,7 +132,7 @@ blueprint:
           options:
           - label: Bright — recommended
             value: bright
-          - label: Cycle Dim → Bright → Night (Bright when the room is off)
+          - label: Toggle Dim ↔ Bright (Bright when the room is off)
             value: cycle
           - label: Same as a short press
             value: none
@@ -157,7 +145,7 @@ blueprint:
       selector:
         select:
           options:
-          - label: Dim / brighten while held (Night when the room is off)
+          - label: Dim / brighten while held (Dim when the room is off)
             value: dim
           - label: Hold (or quick double flip) for Bright
             value: bright
@@ -193,15 +181,13 @@ variables:
   scene_off: !input scene_off
   scene_bright: !input scene_bright
   scene_dim: !input scene_dim
-  scene_night: !input scene_night
   lights: !input lights
   double_press: !input double_press
   long_press: !input long_press
   sync_scenes: !input sync_scenes
   transition: !input transition
-  has_night: '{{ scene_night is string and scene_night | length > 0 }}'
   cycle: |
-    {{ ([scene_dim, scene_bright] + ([scene_night] if has_night else [])) | unique | list }}
+    {{ [scene_dim, scene_bright] | unique | list }}
   current_scene: |
     {{ expand(cycle)
        | rejectattr('state', 'in', ['unknown', 'unavailable'])
@@ -262,9 +248,6 @@ triggers:
 - trigger: state
   entity_id: !input scene_dim
   id: scene_sync
-- trigger: state
-  entity_id: !input scene_night
-  id: scene_sync
 conditions: []
 actions:
 - choose:
@@ -277,7 +260,7 @@ actions:
           entity_id: '{{ master }}'
       - action: scene.turn_on
         target:
-          entity_id: '{{ scene_night if has_night else scene_dim }}'
+          entity_id: '{{ scene_dim }}'
         data:
           transition: '{{ transition }}'
       else:
