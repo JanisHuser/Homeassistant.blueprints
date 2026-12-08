@@ -3,37 +3,31 @@ blueprint:
   description: |
     A virtual "room" switch (an input_boolean) that is the single source of truth for a room, exposed to Apple Home / HomeKit while the real devices stay hidden.
 
-    Every input of the first Room Master keeps its name and meaning.
+    Time independent: the time of day never picks the scene.
 
     Short press / switch flip:
-      Master OFF -> ON with the scene for the time of day (Bright / Dim / Night)
+      Master OFF -> ON with Dim
       Master ON  -> OFF
-      Force-Bright / Force-Dim sources pick Bright / Dim instead of the time.
+      Bright sources (a separate input) turn the room ON with Bright instead.
 
     Double press (event entities, e.g. IKEA BILRESA):
-      Master ON  -> next scene (Bright -> Dim -> Night -> Bright)
-      Master OFF -> ON with Bright
+      -> ON with Bright (or cycle Dim -> Bright -> Night, see "Double press")
+
+    Quick double flip of a wall switch (Long press = "Bright"):
+      -> ON with Bright
 
     Long press (event entities):
       Master ON  -> dims or brightens the "Dimmable lights" while held
       Master OFF -> ON with Night (or Dim if there is no Night scene)
 
-    Master switched from HA / HomeKit / a time-triggered automation:
-      ON -> time-of-day scene, OFF -> Off scene
-      (Changes made by state-triggered automations are ignored, as in v1,
-      so the automation can never loop on itself.)
+    Master switched from HA / HomeKit / another automation:
+      ON -> Dim, OFF -> Off scene
+      (Changes made by state-triggered automations are ignored, so the
+      automation can never loop on itself.)
 
     Scene sync (optional):
       Activating one of the room's scenes anywhere (dashboard, Siri, a script)
       keeps the master in step: Off scene -> master OFF, any other -> master ON.
-
-    Follow the time (optional, only while ON):
-      Bright window starts -> Bright, ends -> Dim, Night window starts -> Night.
-
-    Virtual sun (optional):
-      Point every Room Master at the same two input_number helpers (hours,
-      positive = later) to move sunrise / sunset for all rooms at once. The
-      shift is added on top of each room's own Bright offsets.
 
     No mode helper is required.
   domain: automation
@@ -54,23 +48,23 @@ blueprint:
     sources:
       name: Physical input devices
       description: |
-        Switches, buttons, event entities and motion sensors. Turning the room on picks Bright / Dim / Night by time of day.
+        Switches, buttons, event entities and motion sensors. A short press turns the room on with Dim; a double press with Bright.
       default: []
       selector:
         entity:
           multiple: true
           reorder: false
     bright_sources:
-      name: Physical inputs — force Bright
-      description: Short press always turns the room ON with Bright.
+      name: Physical inputs — Bright
+      description: Separate inputs whose short press turns the room ON with Bright (and OFF again when it is on).
       default: []
       selector:
         entity:
           multiple: true
           reorder: false
     dim_sources:
-      name: Physical inputs — force Dim
-      description: Short press always turns the room ON with Dim.
+      name: Physical inputs — Dim (legacy)
+      description: Same as the normal inputs now that Dim is the default. Kept so older setups keep working.
       default: []
       selector:
         entity:
@@ -121,7 +115,7 @@ blueprint:
     scene_night:
       name: Night scene (optional)
       description: |
-        Used inside the Night window and as the third step of the double-press cycle. Leave empty to keep the room two-tier (Bright / Dim).
+        Used by a long press while the room is off and as the third step of the double-press cycle. Leave empty to keep the room two-tier (Bright / Dim).
       default: []
       selector:
         entity:
@@ -130,16 +124,6 @@ blueprint:
             - scene
           reorder: false
           multiple: false
-    night_start:
-      name: Night window starts
-      default: '23:00:00'
-      selector:
-        time: {}
-    night_end:
-      name: Night window ends
-      default: 05:00:00
-      selector:
-        time: {}
     lights:
       name: Dimmable lights (optional)
       description: |
@@ -154,14 +138,14 @@ blueprint:
           reorder: false
     double_press:
       name: Double press
-      default: cycle
+      default: bright
       selector:
         select:
           options:
-          - label: Cycle Bright → Dim → Night
-            value: cycle
-          - label: Always Bright
+          - label: Bright — recommended
             value: bright
+          - label: Cycle Dim → Bright → Night (Bright when the room is off)
+            value: cycle
           - label: Same as a short press
             value: none
           custom_value: false
@@ -187,69 +171,6 @@ blueprint:
       default: true
       selector:
         boolean: {}
-    sun_entity:
-      name: Sun entity
-      default: sun.sun
-      selector:
-        entity:
-          filter:
-          - domain:
-            - sun
-          reorder: false
-          multiple: false
-    bright_before_sunrise:
-      name: Bright starts before sunrise
-      description: Hours. Positive = before sunrise, negative = after.
-      default: 0
-      selector:
-        number:
-          min: -6
-          max: 6
-          step: 0.25
-          unit_of_measurement: h
-          mode: slider
-    bright_after_sunset:
-      name: Bright ends after sunset
-      description: Hours. Positive = after sunset, negative = before.
-      default: 0
-      selector:
-        number:
-          min: -6
-          max: 6
-          step: 0.25
-          unit_of_measurement: h
-          mode: slider
-    virtual_sunrise:
-      name: Virtual sun — sunrise shift (optional)
-      description: |
-        An input_number in hours shared by all rooms. Positive = the virtual sunrise comes later, negative = earlier.
-      default: []
-      selector:
-        entity:
-          filter:
-          - domain:
-            - input_number
-          reorder: false
-          multiple: false
-    virtual_sunset:
-      name: Virtual sun — sunset shift (optional)
-      description: |
-        An input_number in hours shared by all rooms. Positive = the virtual sunset comes later, negative = earlier.
-      default: []
-      selector:
-        entity:
-          filter:
-          - domain:
-            - input_number
-          reorder: false
-          multiple: false
-    auto_time_switch:
-      name: Follow the time while the room is on
-      description: |
-        When a Bright or Night window boundary passes while the room is ON, switch the scene. A room that is OFF is never turned on by this. Checked once a minute.
-      default: false
-      selector:
-        boolean: {}
     transition:
       name: Transition
       description: Fade time when a scene is applied.
@@ -273,54 +194,14 @@ variables:
   scene_bright: !input scene_bright
   scene_dim: !input scene_dim
   scene_night: !input scene_night
-  night_start: !input night_start
-  night_end: !input night_end
   lights: !input lights
   double_press: !input double_press
   long_press: !input long_press
   sync_scenes: !input sync_scenes
-  sun_entity: !input sun_entity
-  bright_before_sunrise: !input bright_before_sunrise
-  bright_after_sunset: !input bright_after_sunset
-  auto_time_switch: !input auto_time_switch
   transition: !input transition
-  virtual_sunrise: !input virtual_sunrise
-  virtual_sunset: !input virtual_sunset
-  sunrise_shift: |
-    {{ states(virtual_sunrise) | float(0)
-       if virtual_sunrise is string and virtual_sunrise | length > 0 else 0 }}
-  sunset_shift: |
-    {{ states(virtual_sunset) | float(0)
-       if virtual_sunset is string and virtual_sunset | length > 0 else 0 }}
   has_night: '{{ scene_night is string and scene_night | length > 0 }}'
-  phases: |
-    {% set n = now().timestamp() %} {% set nr = as_timestamp(state_attr(sun_entity, 'next_rising'), 0) %} {% set ns = as_timestamp(state_attr(sun_entity, 'next_setting'), 0) %} {% set lc = as_timestamp(states[sun_entity].last_changed, 0) %} {% if is_state(sun_entity, 'above_horizon') %}
-      {% set rise = lc if (lc - (nr - 86400)) | abs < 600 else nr - 86400 %}
-      {% set set_ = ns %}
-    {% elif nr | timestamp_custom('%Y-%m-%d') == now().strftime('%Y-%m-%d') %}
-      {# after midnight, before today's sunrise #}
-      {% set rise = nr %}
-      {% set set_ = ns %}
-    {% else %}
-      {# after today's sunset #}
-      {% set rise = nr - 86400 %}
-      {% set set_ = lc if (lc - (ns - 86400)) | abs < 600 else ns - 86400 %}
-    {% endif %} {% set rise = rise + (sunrise_shift | float(0)) * 3600 %} {% set set_ = set_ + (sunset_shift | float(0)) * 3600 %} {% set start = rise - (bright_before_sunrise | float(0)) * 3600 %} {% set end = set_ + (bright_after_sunset | float(0)) * 3600 %} {% macro phase(t, start, end) -%}
-      {%- set tod = t | timestamp_custom('%H:%M:%S') -%}
-      {%- set in_night = (night_start <= tod < night_end) if night_start <= night_end
-                         else (tod >= night_start or tod < night_end) -%}
-      {%- if has_night and in_night -%}night
-      {%- elif start <= t <= end -%}bright
-      {%- else -%}dim{%- endif -%}
-    {%- endmacro %} {{ phase(n, start, end) }}|{{ phase(n - 60, start, end) }}
-  phase_now: '{{ phases.split(''|'')[0] | trim }}'
-  phase_prev: '{{ phases.split(''|'')[1] | trim }}'
-  scene_for_time: |
-    {{ scene_night if phase_now == 'night'
-       else scene_bright if phase_now == 'bright'
-       else scene_dim }}
   cycle: |
-    {{ ([scene_bright, scene_dim] + ([scene_night] if has_night else [])) | unique | list }}
+    {{ ([scene_dim, scene_bright] + ([scene_night] if has_night else [])) | unique | list }}
   current_scene: |
     {{ expand(cycle)
        | rejectattr('state', 'in', ['unknown', 'unavailable'])
@@ -349,8 +230,7 @@ variables:
     {% else %}none{% endif %}
   on_scene: |
     {{ scene_bright if trigger.id == 'bright_source'
-       else scene_dim if trigger.id == 'dim_source'
-       else scene_for_time }}
+       else scene_dim }}
   from_elsewhere: |
     {{ trigger.to_state is defined and trigger.to_state is not none
        and trigger.to_state.context.parent_id is none
@@ -385,9 +265,6 @@ triggers:
 - trigger: state
   entity_id: !input scene_night
   id: scene_sync
-- trigger: time_pattern
-  id: window_tick
-  minutes: /1
 conditions: []
 actions:
 - choose:
@@ -522,7 +399,7 @@ actions:
         entity_id: '{{ master }}'
     - action: scene.turn_on
       target:
-        entity_id: '{{ scene_for_time }}'
+        entity_id: '{{ scene_dim }}'
       data:
         transition: '{{ transition }}'
   - conditions: |
@@ -538,15 +415,6 @@ actions:
       data:
         transition: '{{ transition }}'
   - conditions: |
-      {{ trigger.id == 'window_tick' and auto_time_switch
-         and is_state(master, 'on') and phase_now != phase_prev }}
-    sequence:
-    - action: scene.turn_on
-      target:
-        entity_id: '{{ scene_for_time }}'
-      data:
-        transition: '{{ transition }}'
-  - conditions: |
       {{ trigger.id == 'master' and from_elsewhere
          and trigger.from_state is not none
          and trigger.from_state.state in ['on', 'off']
@@ -555,7 +423,7 @@ actions:
     - action: scene.turn_on
       target:
         entity_id: |
-          {{ scene_for_time if trigger.to_state.state == 'on' else scene_off }}
+          {{ scene_dim if trigger.to_state.state == 'on' else scene_off }}
       data:
         transition: '{{ transition }}'
   - conditions: |
